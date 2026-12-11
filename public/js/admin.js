@@ -2103,6 +2103,7 @@ function crmDetailOnly(r){
     '<div id="detail-' + enc + '" class="crmDetailBox"></div>' +
     '<div class="crmDetailBar">' +
       '<button class="danger" data-act="crmDeleteRes" data-args="' + esc(JSON.stringify([enc])) + '">刪除</button>' +
+      (isCancelledReservation(r) || isExpiredReservation(r) ? '' : '<button class="danger" data-act="cancelBooking" data-args="' + esc(JSON.stringify([enc])) + '">取消預約</button>') +
       '<button class="secondary" data-act="crmToggleRes" data-args="' + esc(JSON.stringify([enc])) + '">關閉</button>' +
     '</div></div>';
 }
