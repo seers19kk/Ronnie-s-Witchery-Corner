@@ -308,7 +308,11 @@ function pemToDer(pem) {
 }
 function serviceAccount(env) {
   let sa;
-  try { sa = JSON.parse(env.GOOGLE_SERVICE_ACCOUNT_JSON || ''); }
+  const b64 = env.GOOGLE_SERVICE_ACCOUNT_JSON_B64;
+  const json = b64
+    ? new TextDecoder().decode(Uint8Array.from(atob(b64), c => c.charCodeAt(0)))
+    : (env.GOOGLE_SERVICE_ACCOUNT_JSON || '');
+  try { sa = JSON.parse(json); }
   catch { throw new Error('GOOGLE_SERVICE_ACCOUNT_JSON 不是有效的 JSON（請把整份金鑰 JSON 上傳為機密）'); }
   if (!sa || !sa.client_email || !sa.private_key) throw new Error('GOOGLE_SERVICE_ACCOUNT_JSON 缺少 client_email 或 private_key');
   return { email: sa.client_email, key: String(sa.private_key).replace(/\\n/g, '\n') };
