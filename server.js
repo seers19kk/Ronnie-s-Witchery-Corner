@@ -1330,6 +1330,9 @@ const server = http.createServer(async (req, res) => {
         if (!t || !t.u || !t.j || !t.exp || t.exp < Date.now()) return json(res, 400, { error: 'LINE 登入已過期，請重新登入或改用綁定碼', code: 'LINE_TICKET_INVALID' });
         if (usedLineTickets.has(t.j)) return json(res, 409, { error: '此 LINE 登入已使用，請重新登入', code: 'LINE_TICKET_USED' });
         lineUserId = t.u; lineJti = t.j;
+      } else {
+        // 無票據：已登入的客人（mh_customer session）直接以 session 綁定，不依賴 sessionStorage 票據
+        lineUserId = currentCustomerSub(req) || null;
       }
       const name = normalizeName(data.name);
       const birthDate = normalizeBirthDate(data.birthDate);
@@ -1417,7 +1420,7 @@ const server = http.createServer(async (req, res) => {
       notifyWorkerWakeup().catch(() => {});
       if (lineUserId) {
         // 票據僅在預約成功後才標記為已用
-        usedLineTickets.set(lineJti, Date.now() + 30 * 60 * 1000);
+        if (lineJti) usedLineTickets.set(lineJti, Date.now() + 30 * 60 * 1000);
         for (const [jti, exp] of usedLineTickets) if (exp < Date.now()) usedLineTickets.delete(jti);
       }
       return json(res, 201, { reservation: item, officialUrl: CONFIG.officialUrl, lineBindCode, lineBound });
