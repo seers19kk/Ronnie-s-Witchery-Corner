@@ -449,3 +449,4 @@ body:has(#adminPanel:not(.hidden)) .wrap{margin:0 24px 0 256px!important;max-wid
 .st-1aff7b1a{max-width:220px;flex:1 1 180px}
 .st-d6f2af6e{margin-top:14px}
 .st-3281c71f{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.svcSubtabs{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px}
