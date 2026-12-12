@@ -1522,7 +1522,7 @@ const server = http.createServer(async (req, res) => {
       // 先組成完整字串再送出，讓回應帶有確定的 Content-Length 與筆數標頭：
       // Worker 因此可以「不解碼、不解析」直接把位元組串流到 Google Drive（Cloudflare 免費方案每次執行 CPU 只有 10ms），
       // 並用這些標頭驗證格式與上傳結果。標頭只含數量，不含任何個資。
-      const exportBody = JSON.stringify({backupFormat:'RONNIE_HEALING_SPACE_BACKUP',backupVersion:'V2',exportedAt:new Date().toISOString(),data:{reservations,customers,closures}});
+      const exportBody = JSON.stringify({backupFormat:'RONNIE_HEALING_SPACE_BACKUP',backupVersion:'V2',exportedAt:new Date().toISOString(),data:{reservations,customers,closures,services:CONFIG.services,recycle:await loadRecycleBin()}});
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
         'Content-Length': Buffer.byteLength(exportBody),
@@ -1598,7 +1598,7 @@ const server = http.createServer(async (req, res) => {
           backupVersion: 'V2',
           exportedAt: new Date().toISOString(),
           note: '完整後台資料備份。匯入時會覆蓋目前 reservations、customers、closures。網站設定、管理員密碼與登入工作階段不匯出。',
-          data: { reservations, customers, closures },
+          data: { reservations, customers, closures, services: CONFIG.services, recycle: await loadRecycleBin() },
           // 保留舊版欄位名稱，方便舊備份讀取工具辨識；實際匯入以 data 為準。
           reservations,
           customers,
@@ -1619,6 +1619,9 @@ const server = http.createServer(async (req, res) => {
         const reservations = source.reservations;
         const customers = source.customers;
         const closures = source.closures;
+        const svcInput = Array.isArray(source.services) ? normalizeServicesInput(source.services) : null;
+        if (svcInput && svcInput.error) return json(res, 400, { error: '備份中的服務設定不正確：' + svcInput.error });
+        const recycleInput = Array.isArray(source.recycle) ? source.recycle : null;
         if (!Array.isArray(reservations) || !Array.isArray(customers) || !Array.isArray(closures)) return json(res, 400, {error:'備份資料不完整，必須包含 reservations、customers、closures'});
         // 網站設定不屬於資料備份範圍；即使舊版 V2 備份帶有 settings，也一律忽略。
         // 先保留目前資料；三份資料全部成功後才視為匯入完成。
@@ -1627,10 +1630,14 @@ const server = http.createServer(async (req, res) => {
           customers: readJson(CUSTOMERS_FILE, []),
           closures: readJson(CLOSURES_FILE, [])
         };
+        const oldServices = CONFIG.services.slice();
+        const oldRecycle = await loadRecycleBin();
         try {
           await queueWrite(RESERVATIONS_FILE, reservations);
           await queueWrite(CUSTOMERS_FILE, customers);
           await queueWrite(CLOSURES_FILE, closures);
+          if (svcInput) { CONFIG.services = svcInput.services; await persistSettings(); }
+          if (recycleInput) await saveRecycleBin(recycleInput);
           invalidateCalendarCaches();
           return json(res, 200, {ok:true, importedAt:new Date().toISOString(), reservations:reservations.length, customers:customers.length, closures:closures.length});
         } catch (e) {
@@ -1649,6 +1656,8 @@ const server = http.createServer(async (req, res) => {
             }
           }
 
+          try { CONFIG.services = oldServices; await persistSettings(); } catch (e) { rollbackFailures.push('services'); }
+          try { await saveRecycleBin(oldRecycle); } catch (e) { rollbackFailures.push('recycle'); }
           // 網站設定不在本次匯入範圍，因此不回復／刪除 settings.json。
           invalidateCalendarCaches();
 
