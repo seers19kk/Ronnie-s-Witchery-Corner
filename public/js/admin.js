@@ -1257,6 +1257,7 @@ function enableServiceRow(btn) {
   const idx = Number(btn.closest('.serviceRow').dataset.idx);
   const cur = collectServiceRows();
   cur[idx].stopped = false;
+  cur[idx].active = true;
   serviceRows = cur;
   renderServices();
 }
