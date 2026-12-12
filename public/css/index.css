@@ -75,3 +75,5 @@ label{display:block;margin:14px 0 7px;color:#5e5268}input{width:100%;padding:13p
 
 .st-94aa034c{font-size:19px}
 .st-8f370ec5{font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:.04em}
+
+@media(max-width:800px){#lineLoginSlot .secondary{width:86px!important;min-width:86px!important;flex:0 0 86px!important;order:2!important;min-height:0!important;padding:9px 0!important;font:inherit!important;line-height:1.6!important}}
