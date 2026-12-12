@@ -1186,14 +1186,14 @@ function serviceRowHtml(s, i) {
     </div>
     <div class="svcSide">
       <label><input class="svcActive" type="checkbox" ${s.active === false ? '' : 'checked'}> 前台顯示</label> <button type="button" class="secondary" data-act="moveServiceUp">▲</button> <button type="button" class="secondary" data-act="moveServiceDown">▼</button>
-      ${isNew ? '<button type="button" class="danger" data-act="removeNewServiceRow">移除</button>' : (s.active === false ? '<button type="button" class="secondary" data-act="enableServiceRow">啟用</button>' : '<button type="button" class="danger" data-act="removeNewServiceRow">停用</button>')}
+      ${isNew ? '<button type="button" class="danger" data-act="removeNewServiceRow">移除</button>' : (s.stopped === true ? '<button type="button" class="secondary" data-act="enableServiceRow">啟用</button>' : '<button type="button" class="danger" data-act="removeNewServiceRow">停用</button>')}
       <button type="button" class="primary svcSave" data-act="saveServicesCard">儲存</button>
     </div>
   </div>`;
 }
 function renderServices() {
   const tab = window.__svcTab || 'active';
-  const off = s => s.active === false;
+  const off = s => s.stopped === true;
   const nA = serviceRows.filter(s => !off(s)).length;
   const nI = serviceRows.length - nA;
   const tabBtn = (t, label, n) => '<button type="button" class="' + (tab === t ? 'primary' : 'secondary') + '" data-act="setSvcTab" data-args="' + esc(JSON.stringify([t])) + '">' + label + '（' + n + '）</button>';
@@ -1216,14 +1216,14 @@ function collectServiceRows() {
   const shown = new Map([...document.querySelectorAll('#serviceContent .serviceRow')].map(row => [Number(row.dataset.idx), row]));
   return serviceRows.map((s, i) => {
     const row = shown.get(i);
-    if (!row) return { id: s.id || undefined, name: s.name, description: s.description, durationMinutes: s.durationMinutes, price: s.price, active: s.active !== false };
+    if (!row) return { id: s.id || undefined, name: s.name, description: s.description, durationMinutes: s.durationMinutes, price: s.price, active: s.active !== false, stopped: s.stopped === true };
     return {
       id: row.dataset.id || undefined,
       name: row.querySelector('.svcName').value,
       description: row.querySelector('.svcDesc').value,
       durationMinutes: Number(row.querySelector('.svcDuration').value),
       price: Number(row.querySelector('.svcPrice').value),
-      active: row.querySelector('.svcActive').checked
+      active: row.querySelector('.svcActive').checked, stopped: s.stopped === true
     };
   });
 }
@@ -1249,14 +1249,14 @@ async function removeNewServiceRow(btn) {
   const isSaved = !!btn.closest('.serviceRow').dataset.id;
   if (!await showAdminActionConfirm(isSaved ? '確定停用此服務？停用後會移到「已停用服務」，按「儲存」後生效。' : '確定移除此服務？（尚未儲存，移除後不會保存）', isSaved ? '確定停用' : '確定移除')) return;
   const cur = collectServiceRows();
-  if (isSaved) cur[idx].active = false; else cur.splice(idx, 1);
+  if (isSaved) cur[idx].stopped = true; else cur.splice(idx, 1);
   serviceRows = cur;
   renderServices();
 }
 function enableServiceRow(btn) {
   const idx = Number(btn.closest('.serviceRow').dataset.idx);
   const cur = collectServiceRows();
-  cur[idx].active = true;
+  cur[idx].stopped = false;
   serviceRows = cur;
   renderServices();
 }
@@ -1392,7 +1392,7 @@ async function openAddReservation() {
   if (!box.classList.contains('hidden')) return;   // 已開啟時不切換，避免送出失敗後誤關表單
   try { await loadCustomers(); } catch (e) {}
   let svcs = [];
-  try { svcs = (await api('/api/admin/services')).filter(x => x.active !== false); } catch (e) {}
+  try { svcs = (await api('/api/admin/services')).filter(x => x.stopped !== true); } catch (e) {}
   box.innerHTML = `
     <div class="detail">
       <h2>新增預約</h2>
@@ -1440,7 +1440,7 @@ async function loadAddResTimes() {
   }
   sel.innerHTML = '<option value="">載入中…</option>';
   try {
-    const d = await api(`/api/availability?date=${encodeURIComponent(date)}&serviceId=${encodeURIComponent(serviceId)}`);
+    const d = await api(`/api/admin/availability?date=${encodeURIComponent(date)}&serviceId=${encodeURIComponent(serviceId)}`);
     const list = d.available || [];
     sel.innerHTML = list.length
       ? list.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')
@@ -1723,7 +1723,7 @@ if (!$('adminPanel').classList.contains('hidden')) loadCalendar().then(() => {
 // ===== 服務排序（拖曳與 ▲▼）=====
 function moveServiceRow(el, dir){
   const cur = collectServiceRows(); const idx = Number(el.closest('.serviceRow').dataset.idx);
-  const off = k => cur[k].active === false;
+  const off = k => cur[k].stopped === true;
   let j = idx + dir;
   while (j >= 0 && j < cur.length && off(j) !== off(idx)) j += dir;
   if (j < 0 || j >= cur.length) return;
@@ -1743,7 +1743,7 @@ document.addEventListener('drop', e => {
   if (!r || dragServiceIdx === null) return;
   e.preventDefault();
   const to = Number(r.dataset.idx); const cur = collectServiceRows();
-  if ((cur[dragServiceIdx].active === false) !== (cur[to].active === false)) { dragServiceIdx = null; return; }
+  if ((cur[dragServiceIdx].stopped === true) !== (cur[to].stopped === true)) { dragServiceIdx = null; return; }
   const [moved] = cur.splice(dragServiceIdx, 1); cur.splice(to, 0, moved);
   dragServiceIdx = null; serviceRows = cur; renderServices();
 });
