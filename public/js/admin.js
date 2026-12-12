@@ -1249,7 +1249,7 @@ async function removeNewServiceRow(btn) {
   const isSaved = !!btn.closest('.serviceRow').dataset.id;
   if (!await showAdminActionConfirm(isSaved ? '確定停用此服務？停用後會移到「已停用服務」，按「儲存」後生效。' : '確定移除此服務？（尚未儲存，移除後不會保存）', isSaved ? '確定停用' : '確定移除')) return;
   const cur = collectServiceRows();
-  if (isSaved) cur[idx].stopped = true; else cur.splice(idx, 1);
+  if (isSaved) { cur[idx].stopped = true; cur[idx].active = false; } else cur.splice(idx, 1);
   serviceRows = cur;
   renderServices();
 }
@@ -2450,7 +2450,7 @@ function wrapTagChips(card){
       const chk = row.querySelector('.svcActive'); const lab = chk ? chk.closest('label') : null;
       if (lab) left.appendChild(lab);
       row.querySelectorAll('button[data-act^="moveService"]').forEach(b => mid.appendChild(b));
-      row.querySelectorAll('.svcSave, button[data-act="removeNewServiceRow"]').forEach(b => right.appendChild(b));
+      row.querySelectorAll('.svcSave, button[data-act="removeNewServiceRow"], button[data-act="enableServiceRow"]').forEach(b => right.appendChild(b));
       foot.append(left, mid, right);
       row.appendChild(foot);
       const side = row.querySelector('.svcSide'); if (side && !side.children.length) side.style.display = 'none';

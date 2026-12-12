@@ -2173,7 +2173,7 @@ function normalizeServicesInput(list) {
     if (!/^[a-z0-9-]{1,40}$/.test(id)) return { error: `「${name}」：服務代碼格式錯誤` };
     if (seen.has(id)) return { error: `服務代碼重複：${id}` };
     seen.add(id);
-    out.push({ id, name, description, price, durationMinutes: duration, active: raw?.active !== false, stopped: raw?.stopped === true, sortOrder: i + 1 });
+    out.push({ id, name, description, price, durationMinutes: duration, active: raw?.stopped === true ? false : raw?.active !== false, stopped: raw?.stopped === true, sortOrder: i + 1 });
   }
   return { services: out };
 }
