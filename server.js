@@ -762,7 +762,8 @@ function addDays(date, days) {
   d.setDate(d.getDate() + days);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
-function serviceById(id) { return CONFIG.services.find(s => s.id === id && s.active); }
+function serviceById(id) { return CONFIG.services.find(s => s.id === id && s.active && s.stopped !== true); }
+function serviceByIdAdmin(id) { return CONFIG.services.find(s => s.id === id && s.stopped !== true); }
 function closureRecords(date) { return readJson(CLOSURES_FILE, []).filter(x => x.date === date); }
 function isClosed(date) { return closureRecords(date).some(x => !x.startTime && !x.endTime); }
 function closureBlocksSlot(date, slot) {
@@ -816,7 +817,7 @@ function getAvailability(date, serviceId, excludeReservationId = '') {
     };
   }
   const intervals = reservationIntervals(date, excludeReservationId);
-  const service = serviceById(serviceId);
+  const service = serviceByIdAdmin(serviceId);
   const needed = service ? Math.ceil((service.durationMinutes + CONFIG.slotMinutes) / CONFIG.slotMinutes) : 2;
   const available = [];
   const booked = [];
@@ -1246,7 +1247,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && u.pathname === '/api/config') {
       return json(res, 200, {
-        services: CONFIG.services.filter(x => x.active).sort((a,b)=>a.sortOrder-b.sortOrder),
+        services: CONFIG.services.filter(x => x.active && x.stopped !== true).sort((a,b)=>a.sortOrder-b.sortOrder),
         schedule: CONFIG.schedule,
         slotMinutes: CONFIG.slotMinutes,
         maxAdvanceDate: maxBookingDateISO(),
@@ -1554,7 +1555,7 @@ const server = http.createServer(async (req, res) => {
           const date=`${year}-${String(month).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
           const dayReservations=activeByDate.get(date)||[];
           const reservationCount=dayReservations.length;
-          const serviceStates=CONFIG.services.filter(x=>x.active).map(s=>getCalendarStatus(date,s.id,reservations,closures));
+          const serviceStates=CONFIG.services.filter(x=>x.active && x.stopped!==true).map(s=>getCalendarStatus(date,s.id,reservations,closures));
           const anyAvailable=serviceStates.some(x=>Array.isArray(x.available) && x.available.length>0);
           const fullClosure=closures.some(x=>x.date===date && !x.startTime && !x.endTime);
           const partialClosure=!fullClosure && closures.some(x=>x.date===date && x.startTime && x.endTime);
@@ -1660,6 +1661,13 @@ const server = http.createServer(async (req, res) => {
 
           return json(res, 500, {error:'匯入失敗，已回復匯入前資料'});
         }
+      }
+      if (req.method === 'GET' && u.pathname === '/api/admin/availability') {
+        const date = u.searchParams.get('date');
+        const serviceId = u.searchParams.get('serviceId') || '';
+        if (!validDate(date)) return json(res, 400, { error: '日期格式錯誤' });
+        if (!serviceByIdAdmin(serviceId)) return json(res, 400, { error: '服務項目無效' });
+        return json(res, 200, { date, serviceId, ...getAvailability(date, serviceId) });
       }
       if (req.method === 'GET' && u.pathname === '/api/admin/services') {
         return json(res, 200, [...CONFIG.services].sort((a, b) => a.sortOrder - b.sortOrder));
@@ -1815,7 +1823,7 @@ const server = http.createServer(async (req, res) => {
           name = normalizeName(data.name); birthDate = normalizeBirthDate(data.birthDate); phone = normalizePhone(data.phone);
         }
         const note = normalizeNote(data.note);
-        const service = serviceById(data.serviceId);
+        const service = serviceByIdAdmin(data.serviceId);
         const missing = [];
         if (!validDate(data.date)) missing.push('日期');
         if (!service) missing.push('服務項目');
@@ -2165,7 +2173,7 @@ function normalizeServicesInput(list) {
     if (!/^[a-z0-9-]{1,40}$/.test(id)) return { error: `「${name}」：服務代碼格式錯誤` };
     if (seen.has(id)) return { error: `服務代碼重複：${id}` };
     seen.add(id);
-    out.push({ id, name, description, price, durationMinutes: duration, active: raw?.active !== false, sortOrder: i + 1 });
+    out.push({ id, name, description, price, durationMinutes: duration, active: raw?.active !== false, stopped: raw?.stopped === true, sortOrder: i + 1 });
   }
   return { services: out };
 }

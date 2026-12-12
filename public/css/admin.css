@@ -450,3 +450,4 @@ body:has(#adminPanel:not(.hidden)) .wrap{margin:0 24px 0 256px!important;max-wid
 .st-d6f2af6e{margin-top:14px}
 .st-3281c71f{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
 .svcSubtabs{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px}
+.serviceRow .svcSide button,.serviceRow .svcSide .svcSave{min-width:88px;height:38px;box-sizing:border-box;padding:0 14px;display:inline-flex;align-items:center;justify-content:center}
