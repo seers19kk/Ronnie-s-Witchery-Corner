@@ -1753,6 +1753,50 @@ const server = http.createServer(async (req, res) => {
         const item={id:crypto.randomUUID(),date,...(allDay?{}:{startTime,endTime}),reason:String(data.reason||'').trim().slice(0,60)||'公休',createdAt:new Date().toISOString()};
         closures.push(item); await queueWrite(CLOSURES_FILE,closures); invalidateCalendarCaches(); await emitClosureChanged(); return json(res,201,{closure:item});
       }
+      if (req.method === 'PUT' && u.pathname === '/api/admin/closures/group') {
+        const data = await readBody(req);
+        const oldIds = Array.isArray(data.ids) ? data.ids.map(x => String(x)) : [];
+        const date = String(data.date || '').trim();
+        const endDate = String(data.endDate || '').trim() || date;
+        const startTime = String(data.startTime || '').trim();
+        const endTime = String(data.endTime || '').trim();
+        const reason = String(data.reason || '').trim().slice(0, 60) || '公休';
+        if (!oldIds.length) return json(res,400,{error:'缺少要編輯的公休'});
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !validDate(date)) return json(res,400,{error:'公休日期格式錯誤'});
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(endDate) || !validDate(endDate)) return json(res,400,{error:'結束日期格式錯誤'});
+        if (endDate < date) return json(res,400,{error:'結束日期不可早於開始日期'});
+        const allDay = !startTime && !endTime;
+        if (!allDay) {
+          if (endDate !== date) return json(res,400,{error:'時段公休只能設定單日'});
+          if (!/^\d{2}:\d{2}$/.test(startTime) || !/^\d{2}:\d{2}$/.test(endTime)) return json(res,400,{error:'請選擇完整的公休開始與結束時間'});
+          const a = toMinutes(startTime), b = toMinutes(endTime);
+          if (a < 0 || b <= a || a % CONFIG.slotMinutes || b % CONFIG.slotMinutes) return json(res,400,{error:'公休時間必須為 30 分鐘單位，且結束時間須晚於開始時間'});
+        }
+        const days = dateRangeISO(date, endDate);
+        if (days.length > 31) return json(res,400,{error:'多日公休最多 31 天'});
+        const oldSet = new Set(oldIds);
+        const closures = readJson(CLOSURES_FILE, []);
+        if (!closures.some(x => oldSet.has(x.id))) return json(res,404,{error:'找不到要編輯的公休'});
+        const others = closures.filter(x => !oldSet.has(x.id));
+        const activeRes = readJson(RESERVATIONS_FILE, []).filter(x => x.status !== 'CANCELLED');
+        if (allDay) {
+          const booked = days.filter(d => activeRes.some(x => x.date === d));
+          if (booked.length) return json(res,409,{error:'以下日期已有預約，無法設定公休：' + booked.join('、'), code:'HAS_RESERVATIONS', dates:booked});
+          const partial = days.filter(d => others.some(x => x.date === d && (x.startTime || x.endTime)));
+          if (partial.length) return json(res,409,{error:'以下日期已有時段公休，請先刪除：' + partial.join('、'), code:'HAS_PARTIAL', dates:partial});
+          const dup = days.filter(d => others.some(x => x.date === d && !x.startTime && !x.endTime));
+          if (dup.length) return json(res,409,{error:'以下日期已有其他公休：' + dup.join('、'), code:'HAS_CLOSURE', dates:dup});
+        } else {
+          const a = toMinutes(startTime), b = toMinutes(endTime);
+          if (activeRes.some(x => x.date === date && a < toMinutes(x.endTime) && b > toMinutes(x.startTime))) return json(res,409,{error:'所選公休時間已有預約，無法設定公休'});
+          if (others.some(x => x.date === date && ((!x.startTime && !x.endTime) || (a < toMinutes(x.endTime) && b > toMinutes(x.startTime))))) return json(res,409,{error:'這個日期／時段已有公休設定'});
+        }
+        const nowIso = new Date().toISOString();
+        const created = days.map(d => ({ id: crypto.randomUUID(), date: d, ...(allDay ? {} : { startTime, endTime }), reason, createdAt: nowIso }));
+        await queueWrite(CLOSURES_FILE, [...others, ...created]);
+        invalidateCalendarCaches(); await emitClosureChanged();
+        return json(res,200,{closures:created, count:created.length});
+      }
       const closureMatch = u.pathname.match(/^\/api\/admin\/closures\/([^/]+)$/);
       if (req.method === 'DELETE' && closureMatch) {
         const id=decodeURIComponent(closureMatch[1]); const closures=readJson(CLOSURES_FILE,[]); const next=closures.filter(x=>x.id!==id);

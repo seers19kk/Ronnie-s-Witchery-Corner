@@ -674,7 +674,7 @@ async function showDetail(id) {
           <div class="detailLabel">電話</div><div>${esc(x.phone || '—')}</div>
           <div class="detailLabel">服務</div><div>${esc(x.serviceName)}（${esc(x.durationMinutes)} 分鐘）</div>
           <div class="detailLabel">預約時間</div><div>${esc(String(x.date || '').slice(0,10))} ${esc(x.startTime || '')}–${esc(x.endTime || '')}</div>
-          <div class="detailLabel">綁定碼</div><div>${x.lineBindCode ? `<span class="st-b2c73b3a">${esc(x.lineBindCode)}</span>${x.lineBound ? '（已綁定）' : ''}` : (x.lineBound ? '已綁定 LINE（登入綁定，無綁定碼）' : '—')}</div>
+          <div class="detailLabel">綁定碼</div><div>${x.lineBindCode && !x.lineBound ? `<span class="st-b2c73b3a">${esc(x.lineBindCode)}</span>${x.lineBound ? '（已綁定）' : ''}` : (x.lineBound ? '已綁定 LINE（登入綁定，無綁定碼）' : '—')}</div>
           <div class="detailLabel">客人的備註</div><div>${esc(x.note || '—')}</div>
           <div class="detailLabel">我的備註</div>
           <div><textarea id="myNoteInput" rows="4" maxlength="500" class="st-d9856522">${noteValue}</textarea></div>
@@ -1640,6 +1640,7 @@ const ACTIONS = {
   crmToggleRes: (el, id) => crmToggleRes(id),
   crmNewReservation: () => crmNewReservation(),
   crmDeleteRes: (el, id) => crmDeleteRes(id),
+  editClosureGroup: (el, id) => editClosureGroup(id),
   deleteClosureGroup: (el, ...ids) => deleteClosureGroup(ids),
   showHistoryDetail: (el, rid, date) => showHistoryDetail(el, rid, date),
   openCrmForCustomer: (el, cid, phone) => openCrmForCustomer(cid, phone),
@@ -2169,9 +2170,50 @@ function closureGroups(list){
 function renderClosureGroupCard(g){
   const dateText = g.whole ? (g.start === g.end ? g.start : g.start + ' ～ ' + g.end + '（' + g.days + ' 天）') : g.start;
   const timeText = g.whole ? '全天公休' : (g.startTime + '–' + g.endTime + ' 不可預約');
+  window.__closureGroupMap = window.__closureGroupMap || {}; window.__closureGroupMap[g.ids[0]] = g;
   const enc = esc(JSON.stringify(g.ids.map(id => encodeURIComponent(id))));
   return '<div class="booking closureGroup"><div><b>' + esc(dateText) + '</b><br>' + esc(timeText) + ' · ' + esc(g.reason) + '</div>' +
-    '<div class="bookingActions"><button class="danger" data-act="deleteClosureGroup" data-args="' + enc + '">刪除</button></div></div>';
+    '<div class="bookingActions"><button class="secondary" data-act="editClosureGroup" data-args="' + esc(JSON.stringify([encodeURIComponent(g.ids[0])])) + '">編輯</button>' +
+    '<button class="danger" data-act="deleteClosureGroup" data-args="' + enc + '">刪除</button></div></div>';
+}
+function editClosureGroup(encId){
+  const g = (window.__closureGroupMap || {})[decodeURIComponent(encId)];
+  if (!g) { uiAlert('找不到此公休，請重新整理頁面'); return; }
+  openClosureForm();
+  window.__editingClosureIds = g.ids.slice();
+  $('closureDate').value = g.start;
+  if (g.whole) {
+    setClosureType(g.start === g.end ? 'all' : 'multi');
+    $('closureEndDate').value = g.end;
+  } else {
+    setClosureType('range');
+    $('closureStart').value = g.startTime;
+    updateClosureEnds();
+    $('closureEnd').value = g.endTime;
+  }
+  $('closureReason').value = g.reason || '公休';
+}
+async function submitClosureEdit(){
+  const mode = $('closureMode').value;
+  const range = mode === 'range';
+  const payload = {
+    ids: window.__editingClosureIds || [],
+    date: $('closureDate').value,
+    endDate: mode === 'multi' ? $('closureEndDate').value : $('closureDate').value,
+    startTime: range ? $('closureStart').value : '',
+    endTime: range ? $('closureEnd').value : '',
+    reason: $('closureReason').value
+  };
+  if (!payload.date) { uiAlert('請選擇公休日期'); return; }
+  try {
+    await api('/api/admin/closures/group', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    window.__editingClosureIds = null;
+    closeClosureForm();
+    uiAlert('公休已更新');
+    await loadClosures();
+  } catch (e) {
+    uiAlert(e.message);
+  }
 }
 async function deleteClosureGroup(ids){
   const list = Array.isArray(ids) ? ids : [];
@@ -2221,15 +2263,16 @@ function setClosureType(mode){
   $('closureMode').dispatchEvent(new Event('change'));
   document.querySelectorAll('#closureModal .typeBtn').forEach(b => b.classList.toggle('selected', b.dataset.mode === mode));
 }
-function openClosureForm(){
+function openClosureForm(){ window.__editingClosureIds = null;
   $('closureDate').value = '';
   $('closureEndDate').value = '';
   $('closureReason').value = '公休';
   setClosureType('all');
   $('closureModal').classList.remove('hidden');
 }
-function closeClosureForm(){ $('closureModal').classList.add('hidden'); }
+function closeClosureForm(){ window.__editingClosureIds = null; $('closureModal').classList.add('hidden'); }
 async function submitClosureForm(){
+  if (window.__editingClosureIds) return submitClosureEdit();
   const mode = $('closureMode').value;
   if (!$('closureDate').value) { uiAlert('請選擇公休日期'); return; }
   if (mode === 'multi' && !$('closureEndDate').value) { uiAlert('請選擇連休結束日期'); return; }
