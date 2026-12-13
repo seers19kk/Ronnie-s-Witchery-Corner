@@ -167,7 +167,7 @@ async function importDataFromFile(file) {
 }
 
 /* ───────── 記帳前端：營運總覽子分頁（營運總覽、擺攤收入、支出管理、預約收入、網購收入、退款管理）───────── */
-const ACC_SUBS = ['overview', 'booth', 'expense', 'booking', 'online', 'refund'];
+const ACC_SUBS = ['overview', 'booth', 'expense', 'booking', 'online', 'refund', 'report'];
 function accCap(k) { return k.charAt(0).toUpperCase() + k.slice(1); }
 function accToday() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
 function accMoney(v) { return 'NT$ ' + Number(v || 0).toLocaleString('zh-TW'); }
@@ -190,6 +190,62 @@ function accAddOnRow(name, qty, price) {
 function accReadOnline() {
   return [...$('accOnlineRows').querySelectorAll('.accRowItem')].map(r => ({ name: r.querySelector('.accOnName').value, qty: Number(r.querySelector('.accOnQty').value || 0), unitPrice: Number(r.querySelector('.accOnPrice').value || 0) })).filter(x => x.name.trim());
 }
+async function loadAccReport() {
+  try {
+    const y = String($('accReportYear').value || accToday().slice(0, 4));
+    $('accReportYear').value = y;
+    const rows = [];
+    for (let m = 1; m <= 12; m++) {
+      const mm = String(m).padStart(2, '0');
+      const last = new Date(Date.UTC(Number(y), m, 0)).getUTCDate();
+      const s = await api('/api/admin/accounting/summary?from=' + y + '-' + mm + '-01&to=' + y + '-' + mm + '-' + String(last).padStart(2, '0'));
+      rows.push({ month: m, boothIncome: s.boothIncome, bookingIncome: s.bookingIncome, onlineIncome: s.onlineIncome, income: s.income, expense: s.expense, refund: s.refund, net: s.net });
+    }
+    const total = await api('/api/admin/accounting/summary?from=' + y + '-01-01&to=' + y + '-12-31');
+    const all = await api('/api/admin/accounting/expenses');
+    const expenses = (all.expenses || []).filter(x => String(x.occurred_on).slice(0, 4) === y);
+    window.__accReport = { year: y, rows, total, expenses };
+    renderAccReport();
+  } catch (e) { $('accReportBody').textContent = e.message; }
+}
+function renderAccReport() {
+  const r = window.__accReport;
+  if (!r) return;
+  const monthRows = r.rows.map(x => '<tr><td>' + x.month + ' 月</td><td>' + accMoney(x.boothIncome) + '</td><td>' + accMoney(x.bookingIncome) + '</td><td>' + accMoney(x.onlineIncome) + '</td><td>' + accMoney(x.income) + '</td><td>' + accMoney(x.expense) + '</td><td>' + accMoney(x.refund) + '</td><td>' + accMoney(x.net) + '</td></tr>').join('');
+  const t = r.total;
+  const totalRow = '<tr class="accTotal"><td>全年合計</td><td>' + accMoney(t.boothIncome) + '</td><td>' + accMoney(t.bookingIncome) + '</td><td>' + accMoney(t.onlineIncome) + '</td><td>' + accMoney(t.income) + '</td><td>' + accMoney(t.expense) + '</td><td>' + accMoney(t.refund) + '</td><td>' + accMoney(t.net) + '</td></tr>';
+  const bucketRows = ['booth', 'booking', 'online', 'other'].map(b => {
+    const amt = r.expenses.filter(x => (x.buckets || []).includes(b)).reduce((s, x) => s + Number(x.amount || 0), 0);
+    return '<tr><td>' + ACC_BUCKET_LABEL[b] + '</td><td>' + accMoney(amt) + '</td></tr>';
+  }).join('');
+  const uniqueExpense = r.expenses.reduce((s, x) => s + Number(x.amount || 0), 0);
+  $('accReportBody').innerHTML =
+    '<h3>逐月收支（' + r.year + ' 年）</h3>' +
+    '<table class="accTable"><thead><tr><th>月份</th><th>擺攤收入</th><th>預約收入</th><th>網購收入</th><th>收入合計</th><th>支出</th><th>退款</th><th>淨利</th></tr></thead><tbody>' + monthRows + totalRow + '</tbody></table>' +
+    '<h3>支出依歸屬</h3>' +
+    '<div class="meta">共同支出在各歸屬都會列出，全年支出合計只計一次（' + accMoney(uniqueExpense) + '）。</div>' +
+    '<table class="accTable"><thead><tr><th>歸屬</th><th>金額</th></tr></thead><tbody>' + bucketRows + '</tbody></table>';
+}
+function accCsvEscape(v) { const s = String(v === null || v === undefined ? '' : v); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+function exportAccReportCsv() {
+  const r = window.__accReport;
+  if (!r) { uiAlert('請先載入年度報表'); return; }
+  const lines = [['月份', '擺攤收入', '預約收入', '網購收入', '收入合計', '支出', '退款', '淨利'].map(accCsvEscape).join(',')];
+  r.rows.forEach(x => lines.push([x.month + '月', x.boothIncome, x.bookingIncome, x.onlineIncome, x.income, x.expense, x.refund, x.net].map(accCsvEscape).join(',')));
+  const t = r.total;
+  lines.push(['全年合計', t.boothIncome, t.bookingIncome, t.onlineIncome, t.income, t.expense, t.refund, t.net].map(accCsvEscape).join(','));
+  lines.push('');
+  lines.push(['支出日期', '品項', '金額', '歸屬', '備註'].map(accCsvEscape).join(','));
+  r.expenses.forEach(x => lines.push([x.occurred_on, x.item_name, x.amount, (x.buckets || []).map(b => ACC_BUCKET_LABEL[b] || b).join('、'), x.note].map(accCsvEscape).join(',')));
+  const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'accounting-' + r.year + '.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 function setAccSub(key) {
   ACC_SUBS.forEach(k => {
     $('accSub' + accCap(k)).classList.toggle('primary', k === key);
@@ -202,6 +258,7 @@ function setAccSub(key) {
   if (key === 'booking') loadAccBooking();
   if (key === 'online') loadAccOnline();
   if (key === 'refund') loadAccRefund();
+  if (key === 'report') loadAccReport();
 }
 async function loadAccOverview() {
   try {
@@ -1875,6 +1932,9 @@ $('accExpenseView').addEventListener('change', e => {
 });
 $('accExpenseSave').onclick = saveAccExpense;
 $('accRefundSave').onclick = saveAccRefund;
+$('accReportYear').onchange = loadAccReport;
+$('accReportCsv').onclick = exportAccReportCsv;
+$('accReportPrint').onclick = () => window.print();
 $('tabRecycle').onclick = () => {
   showTab('recycle');
   loadRecycleBin();
