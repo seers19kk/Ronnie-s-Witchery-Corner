@@ -179,7 +179,7 @@ async function accSummary(from, to) {
   const sessions = await supabaseRequest('accounting_sessions', 'GET', null, '?select=tarot_donation_amount,other_income_amount,session_date&deleted_at=is.null' + range('session_date'));
   const sales = await supabaseRequest('accounting_sales', 'GET', null, '?select=sales_total,channel,sold_on&deleted_at=is.null' + range('sold_on'));
   const expenses = await supabaseRequest('accounting_transactions', 'GET', null, '?select=amount&kind=eq.expense&deleted_at=is.null' + range('occurred_on'));
-  const refunds = await supabaseRequest('accounting_refunds', 'GET', null, '?select=refund_amount&and=(refund_date.gte.' + from + ',refund_date.lte.' + to + ')');
+  const refunds = await supabaseRequest('accounting_refunds', 'GET', null, '?select=refund_amount&deleted_at=is.null&and=(refund_date.gte.' + from + ',refund_date.lte.' + to + ')');
   const sumBy = (arr, fn) => arr.reduce((s, x) => s + fn(x), 0);
   const boothIncome = sumBy(sessions, x => Number(x.tarot_donation_amount || 0) + Number(x.other_income_amount || 0))
     + sumBy(sales.filter(x => x.channel === 'booth'), x => Number(x.sales_total || 0));
@@ -394,6 +394,80 @@ async function accSoftDeleteOnline(id) {
   const sales = (await supabaseRequest('accounting_sales', 'GET', null, '?select=id&order_id=eq.' + encodeURIComponent(olds[0].order_no) + '&channel=eq.online&deleted_at=is.null')).map(x => x.id);
   await accSetDeleted('accounting_sales', sales, now);
   await accPatch('accounting_orders', id, { deleted_at: now });
+}
+async function accSaveExpense(data, id) {
+  const occurredOn = String(data.occurredOn || '');
+  if (!accIsDate(occurredOn)) return { error: '日期格式錯誤' };
+  const amount = accInt(data.amount, 1);
+  if (amount === null) return { error: '金額須為 1 以上的整數' };
+  const item = String(data.itemName || '').trim();
+  if (!item) return { error: '請輸入品項' };
+  const buckets = [...new Set((Array.isArray(data.buckets) ? data.buckets : []).filter(b => ACC_BUCKETS.includes(b)))];
+  if (!buckets.length) return { error: '請至少選擇一個歸屬' };
+  const fields = { occurred_on: occurredOn, item_name: item.slice(0, 100), amount, note: String(data.note || '').trim().slice(0, 500) };
+  const undo = [];
+  try {
+    let tid = id;
+    if (id) {
+      const olds = await supabaseRequest('accounting_transactions', 'GET', null, '?select=*&id=eq.' + encodeURIComponent(id) + '&kind=eq.expense&deleted_at=is.null');
+      if (!olds.length) return { error: '找不到此支出' };
+      const old = olds[0];
+      if (old.session_id) return { error: '擺攤支出請於擺攤收入紀錄內編輯' };
+      const oldAl = await supabaseRequest('accounting_transaction_allocations', 'GET', null, '?select=*&transaction_id=eq.' + encodeURIComponent(id));
+      await accPatch('accounting_transactions', id, fields);
+      undo.push(() => accPatch('accounting_transactions', id, { occurred_on: old.occurred_on, item_name: old.item_name, amount: old.amount, note: old.note }));
+      undo.push(async () => {
+        await supabaseRequest('accounting_transaction_allocations', 'DELETE', null, '?transaction_id=eq.' + encodeURIComponent(id), 'return=minimal');
+        if (oldAl.length) await supabaseRequest('accounting_transaction_allocations', 'POST', oldAl.map(a => ({ transaction_id: a.transaction_id, bucket: a.bucket, is_shared: a.is_shared })), '', 'return=minimal');
+      });
+      await supabaseRequest('accounting_transaction_allocations', 'DELETE', null, '?transaction_id=eq.' + encodeURIComponent(id), 'return=minimal');
+    } else {
+      const tx = await supabaseRequest('accounting_transactions', 'POST', Object.assign({ kind: 'expense', source: 'other' }, fields), '', 'return=representation');
+      tid = tx[0].id;
+      undo.push(async () => {
+        await supabaseRequest('accounting_transaction_allocations', 'DELETE', null, '?transaction_id=eq.' + encodeURIComponent(tid), 'return=minimal');
+        await accDelete('accounting_transactions', tid);
+      });
+    }
+    for (const b of buckets) {
+      await supabaseRequest('accounting_transaction_allocations', 'POST', { transaction_id: tid, bucket: b, is_shared: buckets.length > 1 }, '', 'return=minimal');
+    }
+    return { id: tid };
+  } catch (e) {
+    for (const fn of undo.reverse()) { try { await fn(); } catch (x) { /* 盡力回滾 */ } }
+    throw e;
+  }
+}
+async function accSoftDeleteExpense(id) {
+  const olds = await supabaseRequest('accounting_transactions', 'GET', null, '?select=id,session_id&id=eq.' + encodeURIComponent(id) + '&kind=eq.expense&deleted_at=is.null');
+  if (!olds.length) return { error: '找不到此支出' };
+  if (olds[0].session_id) return { error: '擺攤支出請於擺攤收入紀錄內刪除' };
+  await accPatch('accounting_transactions', id, { deleted_at: new Date().toISOString() });
+  return { ok: true };
+}
+async function accSaveRefund(data, id) {
+  const refundDate = String(data.refundDate || '');
+  if (!accIsDate(refundDate)) return { error: '退款日期格式錯誤' };
+  const amount = accInt(data.refundAmount, 1);
+  if (amount === null) return { error: '退款金額須為 1 以上的整數' };
+  const ref = String(data.originalReference || '').trim();
+  if (!ref) return { error: '請輸入原始交易編號（預約代碼）' };
+  const reservation = readJson(RESERVATIONS_FILE, []).find(r => (r.booking_code || r.bookingCode) === ref);
+  if (!reservation) return { error: '找不到原始交易：' + ref };
+  const svc = CONFIG.services.find(s => s.id === (reservation.serviceId || reservation.service_id));
+  const syncLog = await supabaseRequest('accounting_sync_logs', 'GET', null, '?select=amount&reservation_id=eq.' + encodeURIComponent(reservation.id) + '&limit=1');
+  const original = syncLog.length ? Number(syncLog[0].amount) : (svc ? Number(svc.price) : 0);
+  const others = (await supabaseRequest('accounting_refunds', 'GET', null, '?select=id,refund_amount&original_reference=eq.' + encodeURIComponent(ref) + '&deleted_at=is.null')).filter(x => x.id !== id);
+  const refunded = others.reduce((s, x) => s + Number(x.refund_amount || 0), 0);
+  if (refunded + amount > original) return { error: '退款總額超過原始金額（原始 ' + original + '，已退 ' + refunded + '）' };
+  const fields = { original_reference: ref, refund_date: refundDate, refund_amount: amount, reason: String(data.reason || '').trim().slice(0, 200) };
+  if (id) { await accPatch('accounting_refunds', id, fields); return { id }; }
+  const row = await supabaseRequest('accounting_refunds', 'POST', fields, '', 'return=representation');
+  return { refund: row[0] };
+}
+async function accSoftDeleteRefund(id) {
+  await accPatch('accounting_refunds', id, { deleted_at: new Date().toISOString() });
+  return { ok: true };
 }
 function normalizeRemoteDataset(key, value) {
   if (!Array.isArray(value)) return [];
@@ -1873,6 +1947,26 @@ const server = http.createServer(async (req, res) => {
             await accSoftDeleteOnline(decodeURIComponent(onlineId[1]));
             return json(res, 200, { ok: true });
           }
+          const expenseId = sub.match(/^\/expenses\/([^/]+)$/);
+          if (expenseId && req.method === 'PUT') {
+            const out = await accSaveExpense(await readBody(req), decodeURIComponent(expenseId[1]));
+            if (out.error) return json(res, 400, { error: out.error });
+            return json(res, 200, out);
+          }
+          if (expenseId && req.method === 'DELETE') {
+            const out = await accSoftDeleteExpense(decodeURIComponent(expenseId[1]));
+            if (out.error) return json(res, 400, { error: out.error });
+            return json(res, 200, out);
+          }
+          const refundId = sub.match(/^\/refunds\/([^/]+)$/);
+          if (refundId && req.method === 'PUT') {
+            const out = await accSaveRefund(await readBody(req), decodeURIComponent(refundId[1]));
+            if (out.error) return json(res, 400, { error: out.error });
+            return json(res, 200, out);
+          }
+          if (refundId && req.method === 'DELETE') {
+            return json(res, 200, await accSoftDeleteRefund(decodeURIComponent(refundId[1])));
+          }
           if (req.method === 'GET' && sub === '/bookings') {
             return json(res, 200, { bookings: await supabaseRequest('accounting_transactions', 'GET', null, '?select=*&source=eq.booking&kind=eq.income&deleted_at=is.null&order=occurred_on.desc&limit=500') });
           }
@@ -1917,10 +2011,10 @@ const server = http.createServer(async (req, res) => {
             return json(res, 201, out);
           }
           if (req.method === 'GET' && sub === '/refunds') {
-            return json(res, 200, { refunds: await supabaseRequest('accounting_refunds', 'GET', null, '?select=*&order=refund_date.desc&limit=500') });
+            return json(res, 200, { refunds: await supabaseRequest('accounting_refunds', 'GET', null, '?select=*&deleted_at=is.null&order=refund_date.desc&limit=500') });
           }
           if (req.method === 'POST' && sub === '/refunds') {
-            const out = await accCreateRefund(await readBody(req));
+            const out = await accSaveRefund(await readBody(req));
             if (out.error) return json(res, 400, { error: out.error });
             return json(res, 201, out);
           }
