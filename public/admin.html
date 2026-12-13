@@ -116,6 +116,7 @@
   <div id="serviceView" class="hidden">
     
     <div class="adminTools">
+      <span id="svcTabBar" class="svcSubtabs"></span>
       <button id="addServiceRow" class="secondary">＋ 新增服務</button>
       <button id="saveServices" class="st-6b99de8b">儲存服務設定</button>
     </div>
@@ -127,83 +128,80 @@
   </div>
 
   <div id="accView" class="hidden">
-  <div class="svcSubtabs"><button id="accSubOverview" class="primary">營運總覽</button> <button id="accSubBooth" class="secondary">擺攤收入</button> <button id="accSubExpense" class="secondary">支出管理</button> <button id="accSubRefund" class="secondary">退款管理</button> <button id="accSubBooking" class="secondary">預約收入</button> <button id="accSubOnline" class="secondary">網購收入</button></div>
-<div id="accOverviewView" class="hidden">
-  <div class="card"><h3>營運總覽</h3>
-    <div><label>統計期間 </label><select id="accPeriod"><option value="day">今日</option><option value="month">當月</option><option value="year">年度</option></select> <button id="accSyncBtn" class="secondary">同步預約收入</button></div>
-    <div id="accSummary">目前沒有資料</div>
-  </div>
-</div>
-<div id="accBoothView" class="hidden">
-  <div class="card"><h3>擺攤收入</h3>
-    <div class="accForm">
-      <label>日期</label><input id="accBoothDate" type="date">
-      <label>地點</label><input id="accBoothLocation" maxlength="100">
-      <label>塔羅隨喜</label><input id="accBoothTarot" type="number" min="0" value="0">
-      <label>蠟燭數量</label><input id="accCandleQty" type="number" min="0" value="0">
-      <label>蠟燭單價</label><input id="accCandlePrice" type="number" min="0" value="0">
-      <label>淨化海鹽數量</label><input id="accSaltQty" type="number" min="0" value="0">
-      <label>淨化海鹽單價</label><input id="accSaltPrice" type="number" min="0" value="0">
-      <label>其他自訂收入</label><input id="accBoothOther" type="number" min="0" value="0">
-      <label>支出金額</label><input id="accBoothExpense" type="number" min="0" value="0">
-      <label>支出品項</label><input id="accBoothExpenseItem" maxlength="100">
-      <label>備註</label><textarea id="accBoothNote" maxlength="500"></textarea>
-      <button id="accBoothSave" class="primary">儲存擺攤紀錄</button>
+  <div class="svcSubtabs"><button id="accSubOverview" class="primary">營運總覽</button> <button id="accSubBooth" class="secondary">擺攤收入</button> <button id="accSubExpense" class="secondary">支出管理</button> <button id="accSubBooking" class="secondary">預約收入</button> <button id="accSubOnline" class="secondary">網購收入</button> <button id="accSubRefund" class="secondary">退款管理</button></div>
+  <div id="accOverviewView" class="hidden">
+    <div class="closureTop">
+      <div><label>統計期間 </label><select id="accPeriod"><option value="day">今日</option><option value="month">當月</option><option value="year">年度</option></select></div>
     </div>
+    <div class="card"><div id="accSummary">目前沒有資料</div></div>
+  </div>
+  <div id="accBoothView" class="hidden">
+    <div class="closureTop"><div class="meta">擺攤收入紀錄</div><button id="openBoothForm" class="primary">＋ 新增擺攤紀錄</button></div>
     <div id="accBoothList">目前沒有資料</div>
   </div>
-</div>
-<div id="accExpenseView" class="hidden">
-  <div class="card"><h3>支出管理</h3>
-    <div class="accForm">
-      <label>日期</label><input id="accExpenseDate" type="date">
-      <label>品項</label><input id="accExpenseItem" maxlength="100">
-      <label>金額</label><input id="accExpenseAmount" type="number" min="1" value="1">
-      <label>歸屬（可複選）</label>
-      <div><label><input type="checkbox" class="accBucket" value="booth"> 擺攤</label>
-        <label><input type="checkbox" class="accBucket" value="booking"> 預約</label>
-        <label><input type="checkbox" class="accBucket" value="online"> 網購</label>
-        <label><input type="checkbox" class="accBucket" value="other"> 其他</label></div>
-      <label>備註</label><textarea id="accExpenseNote" maxlength="500"></textarea>
-      <button id="accExpenseSave" class="primary">儲存支出</button>
+  <div id="accExpenseView" class="hidden">
+    <div class="card"><h3>支出管理</h3>
+      <div class="accForm">
+        <label>日期</label><input id="accExpenseDate" type="date">
+        <label>品項</label><input id="accExpenseItem" maxlength="100">
+        <label>金額</label><input id="accExpenseAmount" type="number" min="1" value="1">
+        <label>歸屬（可複選）</label>
+        <div class="accBucketRow"><label><input type="checkbox" class="accBucket" value="booth"> 擺攤</label> <label><input type="checkbox" class="accBucket" value="booking"> 預約</label> <label><input type="checkbox" class="accBucket" value="online"> 網購</label> <label><input type="checkbox" class="accBucket" value="other"> 其他</label></div>
+        <label id="accOtherLabel" class="hidden">其他說明</label><input id="accOtherText" class="hidden" maxlength="60">
+        <label>備註</label><textarea id="accExpenseNote" maxlength="500"></textarea>
+        <button id="accExpenseSave" class="primary">儲存支出</button>
+      </div>
+      <div id="accExpenseList">目前沒有資料</div>
     </div>
-    <div id="accExpenseList">目前沒有資料</div>
   </div>
-</div>
-<div id="accBookingView" class="hidden">
-  <div class="card"><h3>預約收入</h3>
-    <div>預約完成後自動同步，收入日期為服務日期。</div>
+  <div id="accBookingView" class="hidden">
+    <div class="closureSummary"><div><span>本週收入</span><b id="accWeekIncome">0</b></div><div><span>本月收入</span><b id="accMonthIncome">0</b></div></div>
+    <div class="notice">預約完成後自動同步，收入日期為服務日期。</div>
     <div id="accBookingList">目前沒有資料</div>
   </div>
-</div>
-<div id="accOnlineView" class="hidden">
-  <div class="card"><h3>網購收入</h3>
-    <div class="accForm">
-      <label>訂單編號</label><input id="accOnlineNo" maxlength="60">
-      <label>日期（服務日）</label><input id="accOnlineDate" type="date">
-      <label>平台</label><input id="accOnlinePlatform" maxlength="60">
-      <label>商品 1</label><div><input id="accOnlineP1" maxlength="100" placeholder="品名"> 數量 <input id="accOnlineQ1" type="number" min="0" value="0"> 單價 <input id="accOnlineU1" type="number" min="0" value="0"></div>
-      <label>商品 2</label><div><input id="accOnlineP2" maxlength="100" placeholder="品名"> 數量 <input id="accOnlineQ2" type="number" min="0" value="0"> 單價 <input id="accOnlineU2" type="number" min="0" value="0"></div>
-      <label>商品 3</label><div><input id="accOnlineP3" maxlength="100" placeholder="品名"> 數量 <input id="accOnlineQ3" type="number" min="0" value="0"> 單價 <input id="accOnlineU3" type="number" min="0" value="0"></div>
-      <label>平台手續費（整張訂單）</label><input id="accOnlineFee" type="number" min="0" value="0">
-      <label>備註</label><textarea id="accOnlineNote" maxlength="500"></textarea>
-      <button id="accOnlineSave" class="primary">儲存網購訂單</button>
-    </div>
+  <div id="accOnlineView" class="hidden">
+    <div class="closureTop"><div class="meta">網購收入紀錄</div><button id="openOnlineForm" class="primary">＋ 新增網購訂單</button></div>
     <div id="accOnlineList">目前沒有資料</div>
   </div>
-</div>
-<div id="accRefundView" class="hidden">
-  <div class="card"><h3>退款管理</h3>
-    <div class="accForm">
-      <label>原始交易編號（預約代碼）</label><input id="accRefundRef" maxlength="60">
-      <label>退款日期</label><input id="accRefundDate" type="date">
-      <label>退款金額</label><input id="accRefundAmount" type="number" min="1" value="1">
-      <label>退款原因</label><textarea id="accRefundReason" maxlength="200"></textarea>
-      <button id="accRefundSave" class="primary">儲存退款</button>
+  <div id="accRefundView" class="hidden">
+    <div class="card"><h3>退款管理</h3>
+      <div class="accForm">
+        <label>原始交易編號（預約代碼）</label><input id="accRefundRef" maxlength="60">
+        <label>退款日期</label><input id="accRefundDate" type="date">
+        <label>退款金額</label><input id="accRefundAmount" type="number" min="1" value="1">
+        <label>退款原因</label><textarea id="accRefundReason" maxlength="200"></textarea>
+        <button id="accRefundSave" class="primary">儲存退款</button>
+      </div>
+      <div id="accRefundList">目前沒有資料</div>
     </div>
-    <div id="accRefundList">目前沒有資料</div>
   </div>
-</div>
+  <div id="accBoothModal" class="modalBack hidden"><div class="modalCard">
+    <h2 id="accBoothTitle">新增擺攤紀錄</h2>
+    <div class="accRow"><label>日期</label><input id="accBoothDate" type="date"></div>
+    <div class="accRow"><label>地點</label><input id="accBoothLocation" maxlength="100"></div>
+    <div class="stepLabel">收入項目</div>
+    <div id="accBoothIncomeRows"></div>
+    <div class="accRowBtn"><button type="button" id="accBoothAddIncome" class="secondary">＋ 新增商品</button></div>
+    <div class="stepLabel">支出項目</div>
+    <div id="accBoothExpenseRows"></div>
+    <div class="accRowBtn"><button type="button" id="accBoothAddExpense" class="secondary">＋ 新增支出</button></div>
+    <div class="stepLabel">備註</div>
+    <textarea id="accBoothNote" maxlength="500"></textarea>
+    <div class="modalFoot"><button type="button" id="accBoothCancel" class="secondary">取消</button><button type="button" id="accBoothSave" class="primary">儲存擺攤紀錄</button></div>
+  </div></div>
+  <div id="accOnlineModal" class="modalBack hidden"><div class="modalCard">
+    <h2 id="accOnlineTitle">新增網購訂單</h2>
+    <div class="accRow"><label>訂單編號</label><input id="accOnlineNo" maxlength="60"></div>
+    <div class="accRow"><label>日期</label><input id="accOnlineDate" type="date"></div>
+    <div class="accRow"><label>平台</label><input id="accOnlinePlatform" maxlength="60"></div>
+    <div class="stepLabel">商品</div>
+    <div id="accOnlineRows"></div>
+    <div class="accRowBtn"><button type="button" id="accOnlineAddItem" class="secondary">＋ 新增商品</button></div>
+    <div class="accRow"><label>平台手續費</label><input id="accOnlineFee" type="number" min="0" value="0"></div>
+    <div class="stepLabel">備註</div>
+    <textarea id="accOnlineNote" maxlength="500"></textarea>
+    <div class="modalFoot"><button type="button" id="accOnlineCancel" class="secondary">取消</button><button type="button" id="accOnlineSave" class="primary">儲存網購訂單</button></div>
+  </div></div>
 </div>
 <div id="customerView" class="hidden">
     <div class="adminTools">

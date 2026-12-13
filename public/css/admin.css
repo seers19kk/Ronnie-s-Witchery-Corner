@@ -458,3 +458,12 @@ body:has(#adminPanel:not(.hidden)) .wrap{margin:0 24px 0 256px!important;max-wid
 .accForm{display:grid;grid-template-columns:150px 1fr;gap:8px;align-items:center}
 .accForm textarea{grid-column:1/-1;min-height:60px}
 .accForm button{grid-column:1/-1;justify-self:start}
+
+.modalCard input:not([type=checkbox]),.modalCard textarea{width:100%;box-sizing:border-box;border:1px solid #e3d9ee;border-radius:12px;padding:9px 12px;font:inherit}
+.accRow{display:flex;gap:8px;align-items:center;margin:6px 0;flex-wrap:wrap}
+.accRow label{min-width:72px}
+.accRow input:not([type=checkbox]){flex:1 1 120px;min-width:0;border:1px solid #e3d9ee;border-radius:12px;padding:8px 10px;font:inherit}
+.accRowBtn{margin:4px 0 10px}
+.accBucketRow{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+.accBucketRow label{white-space:nowrap}
+.adminTools .svcSubtabs{margin:0}
