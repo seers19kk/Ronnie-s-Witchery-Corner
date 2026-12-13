@@ -1708,8 +1708,39 @@ $('accSyncBtn').onclick = async () => { try { const r = await api('/api/admin/ac
 $('accBoothSave').onclick = saveAccBooth;
 $('accExpenseSave').onclick = saveAccExpense;
 $('accRefundSave').onclick = saveAccRefund;
-const ACC_SUBS = ['overview', 'booth', 'expense', 'refund'];
+const ACC_SUBS = ['overview', 'booth', 'expense', 'refund', 'booking', 'online'];
 function accCap(k) { return k.charAt(0).toUpperCase() + k.slice(1); }
+async function loadAccBooking() {
+  try {
+    const d = await api('/api/admin/accounting/bookings');
+    const list = d.bookings || [];
+    const total = list.reduce((s, x) => s + Number(x.amount || 0), 0);
+    $('accBookingList').innerHTML = '<div class="meta">列表合計 ' + accMoney(total) + '（自動同步自預約紀錄，依服務日期）</div>' +
+      (list.length ? list.map(x => '<div class="booking"><b>' + esc(x.occurred_on) + '</b> ' + esc(x.booking_id || '') + ' ' + esc(x.item_name || '') + ' ' + accMoney(x.amount) + '</div>').join('') : '目前沒有資料');
+  } catch (e) { $('accBookingList').textContent = e.message; }
+}
+async function loadAccOnline() {
+  try {
+    const d = await api('/api/admin/accounting/online');
+    const list = d.orders || [];
+    $('accOnlineList').innerHTML = list.length ? list.map(o => {
+      const gross = o.items.reduce((s, i) => s + Number(i.sales_total || 0), 0);
+      return '<div class="booking"><b>' + esc(o.order_date) + '</b> ' + esc(o.order_no) + ' ' + esc(o.platform || '') +
+        '<br>商品：' + esc(o.items.map(i => i.product_name + ' × ' + i.quantity).join('、')) +
+        '<br>銷售 ' + accMoney(gross) + '　手續費 ' + accMoney(o.platform_fee) + '　淨額 ' + accMoney(gross - Number(o.platform_fee || 0)) +
+        (o.note ? '<br>' + esc(o.note) : '') + '</div>';
+    }).join('') : '目前沒有資料';
+  } catch (e) { $('accOnlineList').textContent = e.message; }
+}
+async function saveAccOnline() {
+  const items = [1, 2, 3].map(n => ({ name: $('accOnlineP' + n).value, qty: Number($('accOnlineQ' + n).value || 0), unitPrice: Number($('accOnlineU' + n).value || 0) })).filter(x => x.name.trim());
+  const body = { orderNo: $('accOnlineNo').value, orderDate: $('accOnlineDate').value, platform: $('accOnlinePlatform').value, platformFee: Number($('accOnlineFee').value || 0), note: $('accOnlineNote').value, items };
+  try {
+    await api('/api/admin/accounting/online', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    uiAlert('網購訂單已儲存');
+    loadAccOnline();
+  } catch (e) { uiAlert(e.message); }
+}
 function setAccSub(key) {
   ACC_SUBS.forEach(k => {
     $('accSub' + accCap(k)).classList.toggle('primary', k === key);
@@ -1720,11 +1751,16 @@ function setAccSub(key) {
   if (key === 'booth') loadAccBooth();
   if (key === 'expense') loadAccExpense();
   if (key === 'refund') loadAccRefund();
+  if (key === 'booking') loadAccBooking();
+  if (key === 'online') loadAccOnline();
 }
 $('accSubOverview').onclick = () => setAccSub('overview');
 $('accSubBooth').onclick = () => setAccSub('booth');
 $('accSubExpense').onclick = () => setAccSub('expense');
 $('accSubRefund').onclick = () => setAccSub('refund');
+$('accSubBooking').onclick = () => setAccSub('booking');
+$('accSubOnline').onclick = () => setAccSub('online');
+$('accOnlineSave').onclick = saveAccOnline;
 $('tabRecycle').onclick = () => {
   showTab('recycle');
   loadRecycleBin();

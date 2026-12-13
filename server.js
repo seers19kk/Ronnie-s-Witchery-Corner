@@ -183,7 +183,10 @@ async function accSummary(from, to) {
   const sumBy = (arr, fn) => arr.reduce((s, x) => s + fn(x), 0);
   const boothIncome = sumBy(sessions, x => Number(x.tarot_donation_amount || 0) + Number(x.other_income_amount || 0))
     + sumBy(sales.filter(x => x.channel === 'booth'), x => Number(x.sales_total || 0));
-  const onlineIncome = sumBy(sales.filter(x => x.channel === 'online'), x => Number(x.sales_total || 0));
+  const onlineGross = sumBy(sales.filter(x => x.channel === 'online'), x => Number(x.sales_total || 0));
+  const orderRows = await supabaseRequest('accounting_orders', 'GET', null, '?select=platform_fee&deleted_at=is.null&and=(order_date.gte.' + from + ',order_date.lte.' + to + ')');
+  const onlineFees = sumBy(orderRows, x => Number(x.platform_fee || 0));
+  const onlineIncome = onlineGross - onlineFees;
   const bookingRows = await supabaseRequest('accounting_transactions', 'GET', null, '?select=amount&kind=eq.income&source=eq.booking&deleted_at=is.null&and=(occurred_on.gte.' + from + ',occurred_on.lte.' + to + ')');
   const bookingIncome = sumBy(bookingRows, x => Number(x.amount || 0));
   const income = boothIncome + onlineIncome + bookingIncome;
@@ -234,6 +237,39 @@ async function accSyncBookings() {
     }
   }
   return synced;
+}
+async function accCreateOnline(data) {
+  const orderNo = String(data.orderNo || '').trim().slice(0, 60);
+  if (!orderNo) return { error: '請輸入訂單編號' };
+  const orderDate = String(data.orderDate || '');
+  if (!accIsDate(orderDate)) return { error: '日期格式錯誤' };
+  const fee = accInt(data.platformFee ?? 0, 0);
+  if (fee === null) return { error: '手續費須為 0 以上的整數' };
+  const items = (Array.isArray(data.items) ? data.items : []).filter(x => x && String(x.name || '').trim());
+  if (!items.length) return { error: '請至少輸入一項商品' };
+  const rows = [];
+  for (const it of items) {
+    const qty = accInt(it.qty, 1), unit = accInt(it.unitPrice ?? 0, 0);
+    if (qty === null || unit === null) return { error: '商品數量須為 1 以上、單價須為 0 以上的整數' };
+    rows.push({ name: String(it.name).trim().slice(0, 100), qty, unit });
+  }
+  const gross = rows.reduce((s, r) => s + r.qty * r.unit, 0);
+  if (fee > gross) return { error: '手續費不可超過訂單總額（' + gross + '）' };
+  const dup = await supabaseRequest('accounting_orders', 'GET', null, '?select=id&order_no=eq.' + encodeURIComponent(orderNo));
+  if (dup.length) return { error: '訂單編號已存在：' + orderNo };
+  const created = [];
+  try {
+    const o = await supabaseRequest('accounting_orders', 'POST', { order_no: orderNo, order_date: orderDate, platform: String(data.platform || '').trim().slice(0, 60), platform_fee: fee, note: String(data.note || '').trim().slice(0, 500) }, '', 'return=representation');
+    created.push(['accounting_orders', o[0].id]);
+    for (const r of rows) {
+      const s = await supabaseRequest('accounting_sales', 'POST', { order_id: orderNo, channel: 'online', sold_on: orderDate, product_name: r.name, quantity: r.qty, unit_price: r.unit, platform_fee: 0, sales_total: r.qty * r.unit }, '', 'return=representation');
+      created.push(['accounting_sales', s[0].id]);
+    }
+    return { order: o[0] };
+  } catch (e) {
+    for (const [table, id] of created.reverse()) { try { await accDelete(table, id); } catch (x) { /* 盡力回滾 */ } }
+    throw e;
+  }
 }
 function normalizeRemoteDataset(key, value) {
   if (!Array.isArray(value)) return [];
@@ -1693,6 +1729,19 @@ const server = http.createServer(async (req, res) => {
         if (!accOk(res)) return;
         const sub = u.pathname.slice('/api/admin/accounting'.length);
         try {
+          if (req.method === 'GET' && sub === '/bookings') {
+            return json(res, 200, { bookings: await supabaseRequest('accounting_transactions', 'GET', null, '?select=*&source=eq.booking&kind=eq.income&deleted_at=is.null&order=occurred_on.desc&limit=500') });
+          }
+          if (req.method === 'GET' && sub === '/online') {
+            const orders = await supabaseRequest('accounting_orders', 'GET', null, '?select=*&deleted_at=is.null&order=order_date.desc&limit=500');
+            const sales = await supabaseRequest('accounting_sales', 'GET', null, '?select=order_id,product_name,quantity,unit_price,sales_total&channel=eq.online&deleted_at=is.null&limit=5000');
+            return json(res, 200, { orders: orders.map(o => Object.assign({}, o, { items: sales.filter(s => s.order_id === o.order_no) })) });
+          }
+          if (req.method === 'POST' && sub === '/online') {
+            const out = await accCreateOnline(await readBody(req));
+            if (out.error) return json(res, 400, { error: out.error });
+            return json(res, 201, out);
+          }
           if (req.method === 'POST' && sub === '/sync') {
             return json(res, 200, { synced: await accSyncBookings() });
           }
@@ -2144,6 +2193,7 @@ const server = http.createServer(async (req, res) => {
         const customers=readJson(CUSTOMERS_FILE,[]).sort((a,b)=>a.name.localeCompare(b.name,'zh-Hant')); return json(res,200,customers);
       }
       if (req.method === 'GET' && u.pathname === '/api/admin/reservations') {
+        try { await accSyncBookings(); } catch (e) { console.warn('[accounting] sync: ' + e.message); }
         await sweepExpiredToFinished();
         const date = u.searchParams.get('date');
         const status = u.searchParams.get('status');
