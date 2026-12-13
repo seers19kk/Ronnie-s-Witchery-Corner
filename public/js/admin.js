@@ -179,7 +179,7 @@ async function loadAccOverview() {
     const s = await api('/api/admin/accounting/summary?from=' + from + '&to=' + to);
     $('accSummary').innerHTML = '<div class="accCards">' +
       [['收入', s.income], ['支出', s.expense], ['退款', s.refund], ['淨利', s.net]].map(([k, v]) => '<div class="accCard"><div>' + k + '</div><b>' + accMoney(v) + '</b></div>').join('') +
-      '</div><div class="meta">三類收入：擺攤 ' + accMoney(s.boothIncome) + '　預約 ' + accMoney(0) + '（階段二）　網購 ' + accMoney(s.onlineIncome) + '（階段三）</div>';
+      '</div><div class="meta">三類收入：擺攤 ' + accMoney(s.boothIncome) + '　預約 ' + accMoney(s.bookingIncome) + '　網購 ' + accMoney(s.onlineIncome) + '（階段三）</div>';
   } catch (e) { $('accSummary').textContent = e.message; }
 }
 async function loadAccBooth() {
@@ -1704,6 +1704,7 @@ $('tabAccOverview').onclick = () => { showTab('acc'); setAccSub('overview'); };
 
 
 $('accPeriod').onchange = loadAccOverview;
+$('accSyncBtn').onclick = async () => { try { const r = await api('/api/admin/accounting/sync', { method: 'POST' }); uiAlert('已同步 ' + r.synced + ' 筆預約收入'); loadAccOverview(); } catch (e) { uiAlert(e.message); } };
 $('accBoothSave').onclick = saveAccBooth;
 $('accExpenseSave').onclick = saveAccExpense;
 $('accRefundSave').onclick = saveAccRefund;

@@ -165,7 +165,8 @@ async function accCreateRefund(data) {
   const reservation = readJson(RESERVATIONS_FILE, []).find(r => (r.booking_code || r.bookingCode) === ref);
   if (!reservation) return { error: '找不到原始交易：' + ref };
   const svc = CONFIG.services.find(s => s.id === (reservation.serviceId || reservation.service_id));
-  const original = svc ? Number(svc.price) : 0;
+  const syncLog = await supabaseRequest('accounting_sync_logs', 'GET', null, '?select=amount&reservation_id=eq.' + encodeURIComponent(reservation.id) + '&limit=1');
+  const original = syncLog.length ? Number(syncLog[0].amount) : (svc ? Number(svc.price) : 0);
   const existing = await supabaseRequest('accounting_refunds', 'GET', null, '?select=refund_amount&original_reference=eq.' + encodeURIComponent(ref));
   const refunded = existing.reduce((sum, r) => sum + Number(r.refund_amount || 0), 0);
   if (refunded + amount > original) return { error: '退款總額超過原始金額（原始 ' + original + '，已退 ' + refunded + '）' };
@@ -173,6 +174,7 @@ async function accCreateRefund(data) {
   return { refund: row[0] };
 }
 async function accSummary(from, to) {
+  await accSyncBookings();
   const range = col => '&and=(' + col + '.gte.' + from + ',' + col + '.lte.' + to + ')';
   const sessions = await supabaseRequest('accounting_sessions', 'GET', null, '?select=tarot_donation_amount,other_income_amount,session_date&deleted_at=is.null' + range('session_date'));
   const sales = await supabaseRequest('accounting_sales', 'GET', null, '?select=sales_total,channel,sold_on&deleted_at=is.null' + range('sold_on'));
@@ -182,10 +184,12 @@ async function accSummary(from, to) {
   const boothIncome = sumBy(sessions, x => Number(x.tarot_donation_amount || 0) + Number(x.other_income_amount || 0))
     + sumBy(sales.filter(x => x.channel === 'booth'), x => Number(x.sales_total || 0));
   const onlineIncome = sumBy(sales.filter(x => x.channel === 'online'), x => Number(x.sales_total || 0));
-  const income = boothIncome + onlineIncome;
+  const bookingRows = await supabaseRequest('accounting_transactions', 'GET', null, '?select=amount&kind=eq.income&source=eq.booking&deleted_at=is.null&and=(occurred_on.gte.' + from + ',occurred_on.lte.' + to + ')');
+  const bookingIncome = sumBy(bookingRows, x => Number(x.amount || 0));
+  const income = boothIncome + onlineIncome + bookingIncome;
   const expense = sumBy(expenses, x => Number(x.amount || 0));
   const refund = sumBy(refunds, x => Number(x.refund_amount || 0));
-  return { from, to, income, boothIncome, onlineIncome, expense, refund, net: income - refund - expense };
+  return { from, to, income, boothIncome, bookingIncome, onlineIncome, expense, refund, net: income - refund - expense };
 }
 
 const ACC_TABLES = ['accounting_sessions', 'accounting_transactions', 'accounting_sales', 'accounting_transaction_allocations', 'accounting_refunds'];
@@ -203,6 +207,33 @@ async function accReplaceAll(data) {
   for (const [tbl, rows] of ins) {
     if (Array.isArray(rows) && rows.length) await supabaseRequest(tbl, 'POST', rows, '', 'return=minimal');
   }
+}
+async function accSyncBookings() {
+  if (STORAGE_MODE !== 'supabase') return 0;
+  const logged = await supabaseRequest('accounting_sync_logs', 'GET', null, '?select=reservation_id');
+  const done = new Set(logged.map(x => x.reservation_id));
+  const pending = readJson(RESERVATIONS_FILE, []).filter(r => r.statusLabel === 'Finished' && r.status !== 'CANCELLED' && !done.has(r.id));
+  let synced = 0;
+  for (const r of pending) {
+    const svc = CONFIG.services.find(s => s.id === (r.serviceId || r.service_id));
+    const amount = svc ? Number(svc.price) : 0;
+    const bookingCode = r.bookingCode || r.booking_code || '';
+    const serviceName = r.serviceName || r.service_name || (svc ? svc.name : '');
+    const log = await supabaseRequest('accounting_sync_logs', 'POST', { reservation_id: r.id, booking_code: bookingCode, service_name: serviceName, amount }, '', 'return=representation');
+    const logId = log[0].id;
+    let txId = null;
+    try {
+      const tx = await supabaseRequest('accounting_transactions', 'POST', { kind: 'income', source: 'booking', occurred_on: r.date, item_name: serviceName.slice(0, 100), amount, booking_id: bookingCode, note: '預約同步' }, '', 'return=representation');
+      txId = tx[0].id;
+      await supabaseRequest('accounting_transaction_allocations', 'POST', { transaction_id: txId, bucket: 'booking', is_shared: false }, '', 'return=minimal');
+      synced++;
+    } catch (e) {
+      if (txId) { try { await accDelete('accounting_transactions', txId); } catch (x) { /* 盡力回滾 */ } }
+      try { await accDelete('accounting_sync_logs', logId); } catch (x) { /* 盡力回滾 */ }
+      throw e;
+    }
+  }
+  return synced;
 }
 function normalizeRemoteDataset(key, value) {
   if (!Array.isArray(value)) return [];
@@ -1662,6 +1693,9 @@ const server = http.createServer(async (req, res) => {
         if (!accOk(res)) return;
         const sub = u.pathname.slice('/api/admin/accounting'.length);
         try {
+          if (req.method === 'POST' && sub === '/sync') {
+            return json(res, 200, { synced: await accSyncBookings() });
+          }
           if (req.method === 'GET' && sub === '/summary') {
             const from = u.searchParams.get('from') || '', to = u.searchParams.get('to') || '';
             if (!accIsDate(from) || !accIsDate(to) || to < from) return json(res, 400, { error: '期間格式錯誤' });
