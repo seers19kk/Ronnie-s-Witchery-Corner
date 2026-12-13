@@ -166,46 +166,173 @@ async function importDataFromFile(file) {
   }
 }
 
-/* ───────── 記帳（階段一）前端：營運總覽、擺攤收入、支出管理、退款管理 ───────── */
+/* ───────── 記帳前端：營運總覽子分頁（營運總覽、擺攤收入、支出管理、預約收入、網購收入、退款管理）───────── */
+const ACC_SUBS = ['overview', 'booth', 'expense', 'booking', 'online', 'refund'];
+function accCap(k) { return k.charAt(0).toUpperCase() + k.slice(1); }
 function accToday() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
 function accMoney(v) { return 'NT$ ' + Number(v || 0).toLocaleString('zh-TW'); }
+function accShiftDate(ymd, days) { const d = new Date(ymd + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); }
+function accWeekRange(today) { const dow = new Date(today + 'T00:00:00Z').getUTCDay(); const start = accShiftDate(today, -((dow + 6) % 7)); return [start, accShiftDate(start, 6)]; }
+function accMonthRange(today) { const y = today.slice(0, 4), m = today.slice(5, 7); const last = new Date(Date.UTC(Number(y), Number(m), 0)).getUTCDate(); return [y + '-' + m + '-01', y + '-' + m + '-' + String(last).padStart(2, '0')]; }
+function accOpen(id) { $(id).classList.remove('hidden'); }
+function accClose(id) { $(id).classList.add('hidden'); }
+function accAddPair(container, kind, name, amount) {
+  const inc = kind === 'inc';
+  const nameCls = inc ? 'accIncName' : 'accExpName', amtCls = inc ? 'accIncAmt' : 'accExpAmt', ph = inc ? '收入項目' : '支出品項';
+  $(container).insertAdjacentHTML('beforeend', '<div class="accRow accRowItem"><input class="' + nameCls + '" maxlength="100" placeholder="' + ph + '" value="' + esc(name || '') + '"><input class="' + amtCls + '" type="number" min="0" placeholder="金額" value="' + esc(amount === undefined || amount === null ? '' : String(amount)) + '"><button type="button" class="secondary accRm">刪除</button></div>');
+}
+function accReadPairs(container, nameCls, amtCls) {
+  return [...$(container).querySelectorAll('.accRowItem')].map(r => ({ name: r.querySelector('.' + nameCls).value, amount: Number(r.querySelector('.' + amtCls).value || 0) })).filter(x => x.name.trim());
+}
+function accAddOnRow(name, qty, price) {
+  $('accOnlineRows').insertAdjacentHTML('beforeend', '<div class="accRow accRowItem"><input class="accOnName" maxlength="100" placeholder="品名" value="' + esc(name || '') + '"><input class="accOnQty" type="number" min="0" placeholder="數量" value="' + esc(qty === undefined ? '' : String(qty)) + '"><input class="accOnPrice" type="number" min="0" placeholder="單價" value="' + esc(price === undefined ? '' : String(price)) + '"><button type="button" class="secondary accRm">刪除</button></div>');
+}
+function accReadOnline() {
+  return [...$('accOnlineRows').querySelectorAll('.accRowItem')].map(r => ({ name: r.querySelector('.accOnName').value, qty: Number(r.querySelector('.accOnQty').value || 0), unitPrice: Number(r.querySelector('.accOnPrice').value || 0) })).filter(x => x.name.trim());
+}
+function setAccSub(key) {
+  ACC_SUBS.forEach(k => {
+    $('accSub' + accCap(k)).classList.toggle('primary', k === key);
+    $('accSub' + accCap(k)).classList.toggle('secondary', k !== key);
+    $('acc' + accCap(k) + 'View').classList.toggle('hidden', k !== key);
+  });
+  if (key === 'overview') loadAccOverview();
+  if (key === 'booth') loadAccBooth();
+  if (key === 'expense') loadAccExpense();
+  if (key === 'booking') loadAccBooking();
+  if (key === 'online') loadAccOnline();
+  if (key === 'refund') loadAccRefund();
+}
 async function loadAccOverview() {
   try {
-    const today = accToday(); const parts = today.split('-'); const y = parts[0], m = parts[1];
+    const today = accToday();
     const period = $('accPeriod').value;
-    let from = today, to = today;
-    if (period === 'month') { from = y + '-' + m + '-01'; to = y + '-' + m + '-' + String(new Date(Date.UTC(Number(y), Number(m), 0)).getUTCDate()).padStart(2, '0'); }
-    if (period === 'year') { from = y + '-01-01'; to = y + '-12-31'; }
-    const s = await api('/api/admin/accounting/summary?from=' + from + '&to=' + to);
-    $('accSummary').innerHTML = '<div class="accCards">' +
-      [['收入', s.income], ['支出', s.expense], ['退款', s.refund], ['淨利', s.net]].map(([k, v]) => '<div class="accCard"><div>' + k + '</div><b>' + accMoney(v) + '</b></div>').join('') +
-      '</div><div class="meta">三類收入：擺攤 ' + accMoney(s.boothIncome) + '　預約 ' + accMoney(s.bookingIncome) + '　網購 ' + accMoney(s.onlineIncome) + '（階段三）</div>';
+    let range = [today, today];
+    if (period === 'month') range = accMonthRange(today);
+    if (period === 'year') range = [today.slice(0, 4) + '-01-01', today.slice(0, 4) + '-12-31'];
+    const s = await api('/api/admin/accounting/summary?from=' + range[0] + '&to=' + range[1]);
+    $('accSummary').innerHTML = '<div class="closureSummary">' +
+      [['收入', s.income], ['支出', s.expense], ['退款', s.refund], ['淨利', s.net]].map(([k, v]) => '<div><span>' + k + '</span><b>' + accMoney(v) + '</b></div>').join('') +
+      '</div><div class="meta">三類收入：擺攤 ' + accMoney(s.boothIncome) + '　預約 ' + accMoney(s.bookingIncome) + '　網購 ' + accMoney(s.onlineIncome) + '</div>';
   } catch (e) { $('accSummary').textContent = e.message; }
+}
+function fillBoothForm(id) {
+  const d = window.__accBoothData || { sessions: [], sales: [], expenses: [] };
+  const s = id ? d.sessions.find(x => x.id === id) : null;
+  window.__accBoothEditId = s ? s.id : null;
+  $('accBoothTitle').textContent = s ? '編輯擺攤紀錄' : '新增擺攤紀錄';
+  $('accBoothDate').value = s ? s.session_date : accToday();
+  $('accBoothLocation').value = s ? (s.location || '') : '';
+  $('accBoothNote').value = s ? (s.note || '') : '';
+  $('accBoothIncomeRows').innerHTML = '';
+  $('accBoothExpenseRows').innerHTML = '';
+  if (s) {
+    d.sales.filter(x => x.session_id === s.id).forEach(x => accAddPair('accBoothIncomeRows', 'inc', x.product_name, x.sales_total));
+    d.expenses.filter(x => x.session_id === s.id).forEach(x => accAddPair('accBoothExpenseRows', 'exp', x.item_name, x.amount));
+  } else {
+    accAddPair('accBoothIncomeRows', 'inc');
+    accAddPair('accBoothExpenseRows', 'exp');
+  }
 }
 async function loadAccBooth() {
   try {
     const d = await api('/api/admin/accounting/booth');
-    const list = d.sessions || [];
-    $('accBoothList').innerHTML = list.length ? list.map(s => '<div class="booking"><b>' + esc(s.session_date) + '</b> ' + esc(s.location || '') +
-      '<br>隨喜 ' + accMoney(s.tarot_donation_amount) + '　其他 ' + accMoney(s.other_income_amount) + (s.note ? '<br>' + esc(s.note) : '') + '</div>').join('') : '目前沒有資料';
+    window.__accBoothData = d;
+    const sessions = d.sessions || [], sales = d.sales || [], expenses = d.expenses || [];
+    if (!sessions.length) { $('accBoothList').textContent = '目前沒有資料'; return; }
+    $('accBoothList').innerHTML = sessions.map(s => {
+      const inc = sales.filter(x => x.session_id === s.id), exp = expenses.filter(x => x.session_id === s.id);
+      const incTotal = inc.reduce((t, x) => t + Number(x.sales_total || 0), 0), expTotal = exp.reduce((t, x) => t + Number(x.amount || 0), 0);
+      return '<div class="booking"><div><b>' + esc(s.session_date) + '</b> ' + esc(s.location || '') + '</div>' +
+        '<div class="meta">收入 ' + accMoney(incTotal) + '：' + esc(inc.map(x => x.product_name + ' ' + accMoney(x.sales_total)).join('、') || '—') + '</div>' +
+        '<div class="meta">支出 ' + accMoney(expTotal) + '：' + esc(exp.map(x => x.item_name + ' ' + accMoney(x.amount)).join('、') || '—') + '</div>' +
+        (s.note ? '<div class="meta">' + esc(s.note) + '</div>' : '') +
+        '<div class="bookingActions"><button class="secondary" data-acc="edit" data-id="' + esc(s.id) + '">編輯</button> <button class="danger" data-acc="del" data-id="' + esc(s.id) + '">刪除</button></div></div>';
+    }).join('');
   } catch (e) { $('accBoothList').textContent = e.message; }
 }
 async function saveAccBooth() {
   const body = {
-    sessionDate: $('accBoothDate').value, location: $('accBoothLocation').value,
-    tarotAmount: Number($('accBoothTarot').value || 0), otherIncome: Number($('accBoothOther').value || 0),
-    candles: { quantity: Number($('accCandleQty').value || 0), unitPrice: Number($('accCandlePrice').value || 0) },
-    salts: { quantity: Number($('accSaltQty').value || 0), unitPrice: Number($('accSaltPrice').value || 0) },
-    expense: { amount: Number($('accBoothExpense').value || 0), item: $('accBoothExpenseItem').value, buckets: ['booth'] },
-    note: $('accBoothNote').value
+    sessionDate: $('accBoothDate').value, location: $('accBoothLocation').value, note: $('accBoothNote').value,
+    incomes: accReadPairs('accBoothIncomeRows', 'accIncName', 'accIncAmt'),
+    expenses: accReadPairs('accBoothExpenseRows', 'accExpName', 'accExpAmt')
   };
+  const id = window.__accBoothEditId;
   try {
-    await api('/api/admin/accounting/booth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    await api(id ? '/api/admin/accounting/booth/' + encodeURIComponent(id) : '/api/admin/accounting/booth', { method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    accClose('accBoothModal');
+    fillBoothForm(null);
     uiAlert('擺攤紀錄已儲存');
     loadAccBooth();
   } catch (e) { uiAlert(e.message); }
 }
+function fillOnlineForm(id) {
+  const d = window.__accOnlineData || { orders: [] };
+  const o = id ? d.orders.find(x => x.id === id) : null;
+  window.__accOnlineEditId = o ? o.id : null;
+  $('accOnlineTitle').textContent = o ? '編輯網購訂單' : '新增網購訂單';
+  $('accOnlineNo').value = o ? o.order_no : '';
+  $('accOnlineDate').value = o ? o.order_date : accToday();
+  $('accOnlinePlatform').value = o ? (o.platform || '') : '';
+  $('accOnlineFee').value = o ? String(o.platform_fee || 0) : '0';
+  $('accOnlineNote').value = o ? (o.note || '') : '';
+  $('accOnlineRows').innerHTML = '';
+  if (o) o.items.forEach(i => accAddOnRow(i.product_name, i.quantity, i.unit_price));
+  else accAddOnRow();
+}
+function renderAccOnlineList(orders) {
+  if (!orders.length) { $('accOnlineList').textContent = '目前沒有資料'; return; }
+  $('accOnlineList').innerHTML = orders.map(o => {
+    const gross = o.items.reduce((t, i) => t + Number(i.sales_total || 0), 0);
+    return '<div class="booking"><div><b>' + esc(o.order_date) + '</b> ' + esc(o.order_no) + ' ' + esc(o.platform || '') + '</div>' +
+      '<div class="meta">商品：' + esc(o.items.map(i => i.product_name + ' × ' + i.quantity).join('、') || '—') + '</div>' +
+      '<div class="meta">銷售 ' + accMoney(gross) + '　手續費 ' + accMoney(o.platform_fee) + '　淨額 ' + accMoney(gross - Number(o.platform_fee || 0)) + '</div>' +
+      (o.note ? '<div class="meta">' + esc(o.note) + '</div>' : '') +
+      '<div class="bookingActions"><button class="secondary" data-acc="edit" data-id="' + esc(o.id) + '">編輯</button> <button class="danger" data-acc="del" data-id="' + esc(o.id) + '">刪除</button></div></div>';
+  }).join('');
+}
+async function loadAccOnline() {
+  try {
+    const d = await api('/api/admin/accounting/online');
+    window.__accOnlineData = d;
+    renderAccOnlineList(d.orders || []);
+  } catch (e) { $('accOnlineList').textContent = e.message; }
+}
+async function saveAccOnline() {
+  const body = { orderNo: $('accOnlineNo').value, orderDate: $('accOnlineDate').value, platform: $('accOnlinePlatform').value, platformFee: Number($('accOnlineFee').value || 0), note: $('accOnlineNote').value, items: accReadOnline() };
+  const id = window.__accOnlineEditId;
+  try {
+    await api(id ? '/api/admin/accounting/online/' + encodeURIComponent(id) : '/api/admin/accounting/online', { method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    accClose('accOnlineModal');
+    fillOnlineForm(null);
+    uiAlert('網購訂單已儲存');
+    loadAccOnline();
+  } catch (e) { uiAlert(e.message); }
+}
+async function loadAccBooking() {
+  try {
+    const today = accToday();
+    const w = accWeekRange(today), m = accMonthRange(today);
+    const ws = await api('/api/admin/accounting/summary?from=' + w[0] + '&to=' + w[1]);
+    const ms = await api('/api/admin/accounting/summary?from=' + m[0] + '&to=' + m[1]);
+    $('accWeekIncome').textContent = accMoney(ws.bookingIncome);
+    $('accMonthIncome').textContent = accMoney(ms.bookingIncome);
+    const d = await api('/api/admin/accounting/bookings');
+    const list = d.bookings || [];
+    $('accBookingList').innerHTML = list.length ? list.map(x => '<div class="booking"><b>' + esc(x.occurred_on) + '</b> ' + esc(x.item_name || '') + ' ' + accMoney(x.amount) + '</div>').join('') : '目前沒有資料';
+  } catch (e) { $('accBookingList').textContent = e.message; }
+}
 const ACC_BUCKET_LABEL = { booth: '擺攤', booking: '預約', online: '網購', other: '其他' };
+function resetExpenseForm() {
+  $('accExpenseDate').value = accToday();
+  $('accExpenseItem').value = '';
+  $('accExpenseAmount').value = '1';
+  $('accExpenseNote').value = '';
+  $('accOtherText').value = '';
+  document.querySelectorAll('.accBucket').forEach(x => { x.checked = false; });
+  $('accOtherLabel').classList.add('hidden');
+  $('accOtherText').classList.add('hidden');
+}
 async function loadAccExpense() {
   try {
     const d = await api('/api/admin/accounting/expenses');
@@ -216,9 +343,16 @@ async function loadAccExpense() {
 }
 async function saveAccExpense() {
   const buckets = [...document.querySelectorAll('.accBucket:checked')].map(x => x.value);
-  const body = { occurredOn: $('accExpenseDate').value, itemName: $('accExpenseItem').value, amount: Number($('accExpenseAmount').value || 0), buckets, note: $('accExpenseNote').value };
+  let note = $('accExpenseNote').value;
+  if (buckets.includes('other')) {
+    const t = $('accOtherText').value.trim();
+    if (!t) { uiAlert('請填寫「其他」的說明'); return; }
+    note = '其他：' + t + (note.trim() ? '｜' + note : '');
+  }
+  const body = { occurredOn: $('accExpenseDate').value, itemName: $('accExpenseItem').value, amount: Number($('accExpenseAmount').value || 0), buckets, note };
   try {
     await api('/api/admin/accounting/expenses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    resetExpenseForm();
     uiAlert('支出已儲存');
     loadAccExpense();
   } catch (e) { uiAlert(e.message); }
@@ -235,6 +369,9 @@ async function saveAccRefund() {
   const body = { originalReference: $('accRefundRef').value, refundDate: $('accRefundDate').value, refundAmount: Number($('accRefundAmount').value || 0), reason: $('accRefundReason').value };
   try {
     await api('/api/admin/accounting/refunds', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    $('accRefundRef').value = '';
+    $('accRefundAmount').value = '1';
+    $('accRefundReason').value = '';
     uiAlert('退款已儲存');
     loadAccRefund();
   } catch (e) { uiAlert(e.message); }
@@ -1273,7 +1410,8 @@ function renderServices() {
   const nI = serviceRows.length - nA;
   const tabBtn = (t, label, n) => '<button type="button" class="' + (tab === t ? 'primary' : 'secondary') + '" data-act="setSvcTab" data-args="' + esc(JSON.stringify([t])) + '">' + label + '（' + n + '）</button>';
   const rows = serviceRows.map((s, i) => ({ s, i })).filter(({ s }) => off(s) === (tab === 'inactive')).map(({ s, i }) => serviceRowHtml(s, i)).join('');
-  $('serviceContent').innerHTML = '<div class="svcSubtabs">' + tabBtn('active', '服務設定', nA) + tabBtn('inactive', '已停用服務', nI) + '</div>' + (rows || '<p>目前沒有服務。</p>');
+  $('svcTabBar').innerHTML = tabBtn('active', '服務設定', nA) + tabBtn('inactive', '已停用服務', nI);
+  $('serviceContent').innerHTML = rows || '<p>目前沒有服務。</p>';
 }
 function renderServicesLegacy() {
   $('serviceContent').innerHTML = serviceRows.length ? serviceRows.map((s, i) => serviceRowHtml(s, i)).join('') : '目前沒有服務。';
@@ -1700,67 +1838,43 @@ $('tabServices').onclick = () => {
 $('addServiceRow').onclick = addServiceRow;
 $('saveServices').onclick = saveServices;
 $('tabAccOverview').onclick = () => { showTab('acc'); setAccSub('overview'); };
-
-
-
+ACC_SUBS.forEach(k => { $('accSub' + accCap(k)).onclick = () => setAccSub(k); });
 $('accPeriod').onchange = loadAccOverview;
-$('accSyncBtn').onclick = async () => { try { const r = await api('/api/admin/accounting/sync', { method: 'POST' }); uiAlert('已同步 ' + r.synced + ' 筆預約收入'); loadAccOverview(); } catch (e) { uiAlert(e.message); } };
+$('openBoothForm').onclick = () => { fillBoothForm(null); accOpen('accBoothModal'); };
+$('accBoothCancel').onclick = () => accClose('accBoothModal');
 $('accBoothSave').onclick = saveAccBooth;
+$('accBoothAddIncome').onclick = () => accAddPair('accBoothIncomeRows', 'inc');
+$('accBoothAddExpense').onclick = () => accAddPair('accBoothExpenseRows', 'exp');
+$('accBoothIncomeRows').onclick = e => { const r = e.target.closest('.accRowItem'); if (r && e.target.classList.contains('accRm')) r.remove(); };
+$('accBoothExpenseRows').onclick = e => { const r = e.target.closest('.accRowItem'); if (r && e.target.classList.contains('accRm')) r.remove(); };
+$('accBoothList').onclick = async e => {
+  const b = e.target.closest('[data-acc]'); if (!b) return;
+  const id = b.dataset.id;
+  if (b.dataset.acc === 'edit') { fillBoothForm(id); accOpen('accBoothModal'); return; }
+  if (!await showAdminActionConfirm('確定刪除這筆擺攤紀錄？', '確定刪除')) return;
+  try { await api('/api/admin/accounting/booth/' + encodeURIComponent(id), { method: 'DELETE' }); loadAccBooth(); } catch (err) { uiAlert(err.message); }
+};
+$('openOnlineForm').onclick = () => { fillOnlineForm(null); accOpen('accOnlineModal'); };
+$('accOnlineCancel').onclick = () => accClose('accOnlineModal');
+$('accOnlineSave').onclick = saveAccOnline;
+$('accOnlineAddItem').onclick = () => accAddOnRow();
+$('accOnlineRows').onclick = e => { const r = e.target.closest('.accRowItem'); if (r && e.target.classList.contains('accRm')) r.remove(); };
+$('accOnlineList').onclick = async e => {
+  const b = e.target.closest('[data-acc]'); if (!b) return;
+  const id = b.dataset.id;
+  if (b.dataset.acc === 'edit') { fillOnlineForm(id); accOpen('accOnlineModal'); return; }
+  if (!await showAdminActionConfirm('確定刪除這筆網購訂單？', '確定刪除')) return;
+  try { await api('/api/admin/accounting/online/' + encodeURIComponent(id), { method: 'DELETE' }); loadAccOnline(); } catch (err) { uiAlert(err.message); }
+};
+$('accExpenseView').addEventListener('change', e => {
+  if (e.target.classList.contains('accBucket') && e.target.value === 'other') {
+    const on = e.target.checked;
+    $('accOtherLabel').classList.toggle('hidden', !on);
+    $('accOtherText').classList.toggle('hidden', !on);
+  }
+});
 $('accExpenseSave').onclick = saveAccExpense;
 $('accRefundSave').onclick = saveAccRefund;
-const ACC_SUBS = ['overview', 'booth', 'expense', 'refund', 'booking', 'online'];
-function accCap(k) { return k.charAt(0).toUpperCase() + k.slice(1); }
-async function loadAccBooking() {
-  try {
-    const d = await api('/api/admin/accounting/bookings');
-    const list = d.bookings || [];
-    const total = list.reduce((s, x) => s + Number(x.amount || 0), 0);
-    $('accBookingList').innerHTML = '<div class="meta">列表合計 ' + accMoney(total) + '（自動同步自預約紀錄，依服務日期）</div>' +
-      (list.length ? list.map(x => '<div class="booking"><b>' + esc(x.occurred_on) + '</b> ' + esc(x.booking_id || '') + ' ' + esc(x.item_name || '') + ' ' + accMoney(x.amount) + '</div>').join('') : '目前沒有資料');
-  } catch (e) { $('accBookingList').textContent = e.message; }
-}
-async function loadAccOnline() {
-  try {
-    const d = await api('/api/admin/accounting/online');
-    const list = d.orders || [];
-    $('accOnlineList').innerHTML = list.length ? list.map(o => {
-      const gross = o.items.reduce((s, i) => s + Number(i.sales_total || 0), 0);
-      return '<div class="booking"><b>' + esc(o.order_date) + '</b> ' + esc(o.order_no) + ' ' + esc(o.platform || '') +
-        '<br>商品：' + esc(o.items.map(i => i.product_name + ' × ' + i.quantity).join('、')) +
-        '<br>銷售 ' + accMoney(gross) + '　手續費 ' + accMoney(o.platform_fee) + '　淨額 ' + accMoney(gross - Number(o.platform_fee || 0)) +
-        (o.note ? '<br>' + esc(o.note) : '') + '</div>';
-    }).join('') : '目前沒有資料';
-  } catch (e) { $('accOnlineList').textContent = e.message; }
-}
-async function saveAccOnline() {
-  const items = [1, 2, 3].map(n => ({ name: $('accOnlineP' + n).value, qty: Number($('accOnlineQ' + n).value || 0), unitPrice: Number($('accOnlineU' + n).value || 0) })).filter(x => x.name.trim());
-  const body = { orderNo: $('accOnlineNo').value, orderDate: $('accOnlineDate').value, platform: $('accOnlinePlatform').value, platformFee: Number($('accOnlineFee').value || 0), note: $('accOnlineNote').value, items };
-  try {
-    await api('/api/admin/accounting/online', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    uiAlert('網購訂單已儲存');
-    loadAccOnline();
-  } catch (e) { uiAlert(e.message); }
-}
-function setAccSub(key) {
-  ACC_SUBS.forEach(k => {
-    $('accSub' + accCap(k)).classList.toggle('primary', k === key);
-    $('accSub' + accCap(k)).classList.toggle('secondary', k !== key);
-    $('acc' + accCap(k) + 'View').classList.toggle('hidden', k !== key);
-  });
-  if (key === 'overview') loadAccOverview();
-  if (key === 'booth') loadAccBooth();
-  if (key === 'expense') loadAccExpense();
-  if (key === 'refund') loadAccRefund();
-  if (key === 'booking') loadAccBooking();
-  if (key === 'online') loadAccOnline();
-}
-$('accSubOverview').onclick = () => setAccSub('overview');
-$('accSubBooth').onclick = () => setAccSub('booth');
-$('accSubExpense').onclick = () => setAccSub('expense');
-$('accSubRefund').onclick = () => setAccSub('refund');
-$('accSubBooking').onclick = () => setAccSub('booking');
-$('accSubOnline').onclick = () => setAccSub('online');
-$('accOnlineSave').onclick = saveAccOnline;
 $('tabRecycle').onclick = () => {
   showTab('recycle');
   loadRecycleBin();
