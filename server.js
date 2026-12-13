@@ -494,6 +494,92 @@ async function accSaveExpenseBatch(data) {
     throw e;
   }
 }
+const ACC_RECYCLE_DAYS = 30;
+function accEnc(v) { return encodeURIComponent(String(v)); }
+function accDaysLeft(deletedAt) { return Math.max(0, ACC_RECYCLE_DAYS - Math.floor((Date.now() - Date.parse(deletedAt)) / 86400000)); }
+async function accListRecycle() {
+  if (STORAGE_MODE !== 'supabase') return [];
+  const sessions = await supabaseRequest('accounting_sessions', 'GET', null, '?select=id,session_date,location,deleted_at&deleted_at=not.is.null&limit=2000');
+  const sales = await supabaseRequest('accounting_sales', 'GET', null, '?select=session_id,order_id,sales_total,deleted_at&deleted_at=not.is.null&limit=5000');
+  const txs = await supabaseRequest('accounting_transactions', 'GET', null, '?select=id,session_id,item_name,occurred_on,amount,deleted_at&deleted_at=not.is.null&limit=5000');
+  const orders = await supabaseRequest('accounting_orders', 'GET', null, '?select=id,order_no,order_date,platform,deleted_at&deleted_at=not.is.null&limit=2000');
+  const refunds = await supabaseRequest('accounting_refunds', 'GET', null, '?select=id,original_reference,refund_date,refund_amount,deleted_at&deleted_at=not.is.null&limit=2000');
+  const out = [];
+  for (const s of sessions) {
+    const amount = sales.filter(x => x.session_id === s.id && x.deleted_at === s.deleted_at).reduce((t, x) => t + Number(x.sales_total || 0), 0)
+      + txs.filter(x => x.session_id === s.id && x.deleted_at === s.deleted_at).reduce((t, x) => t + Number(x.amount || 0), 0);
+    out.push({ id: s.id, type: 'booth', deletedAt: s.deleted_at, title: s.session_date + ' ' + (s.location || ''), amount });
+  }
+  for (const o of orders) {
+    const amount = sales.filter(x => x.order_id === o.order_no && x.deleted_at === o.deleted_at).reduce((t, x) => t + Number(x.sales_total || 0), 0);
+    out.push({ id: o.id, type: 'online', deletedAt: o.deleted_at, title: o.order_date + ' ' + o.order_no + ' ' + (o.platform || ''), amount });
+  }
+  for (const t of txs.filter(x => !x.session_id)) out.push({ id: t.id, type: 'expense', deletedAt: t.deleted_at, title: t.occurred_on + ' ' + t.item_name, amount: Number(t.amount || 0) });
+  for (const r of refunds) out.push({ id: r.id, type: 'refund', deletedAt: r.deleted_at, title: r.refund_date + ' ' + r.original_reference, amount: Number(r.refund_amount || 0) });
+  return out.map(x => Object.assign(x, { daysLeft: accDaysLeft(x.deletedAt) })).sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt)));
+}
+async function accRestoreRecycle(type, id) {
+  if (type === 'booth') {
+    const rows = await supabaseRequest('accounting_sessions', 'GET', null, '?select=id,deleted_at&id=eq.' + accEnc(id) + '&deleted_at=not.is.null');
+    if (!rows.length) return { status: 404, body: { error: '回收桶中找不到這筆擺攤紀錄' } };
+    const at = accEnc(rows[0].deleted_at);
+    await supabaseRequest('accounting_sales', 'PATCH', { deleted_at: null }, '?session_id=eq.' + accEnc(id) + '&deleted_at=eq.' + at, 'return=minimal');
+    await supabaseRequest('accounting_transactions', 'PATCH', { deleted_at: null }, '?session_id=eq.' + accEnc(id) + '&deleted_at=eq.' + at, 'return=minimal');
+    await supabaseRequest('accounting_sessions', 'PATCH', { deleted_at: null }, '?id=eq.' + accEnc(id), 'return=minimal');
+    return { status: 200, body: { ok: true } };
+  }
+  if (type === 'online') {
+    const rows = await supabaseRequest('accounting_orders', 'GET', null, '?select=id,order_no,deleted_at&id=eq.' + accEnc(id) + '&deleted_at=not.is.null');
+    if (!rows.length) return { status: 404, body: { error: '回收桶中找不到這筆網購訂單' } };
+    const live = await supabaseRequest('accounting_orders', 'GET', null, '?select=id&order_no=eq.' + accEnc(rows[0].order_no) + '&deleted_at=is.null');
+    if (live.length) return { status: 409, body: { error: '訂單編號 ' + rows[0].order_no + ' 已有有效的訂單，無法還原' } };
+    const at = accEnc(rows[0].deleted_at);
+    await supabaseRequest('accounting_sales', 'PATCH', { deleted_at: null }, '?order_id=eq.' + accEnc(rows[0].order_no) + '&deleted_at=eq.' + at, 'return=minimal');
+    await supabaseRequest('accounting_orders', 'PATCH', { deleted_at: null }, '?id=eq.' + accEnc(id), 'return=minimal');
+    return { status: 200, body: { ok: true } };
+  }
+  if (type === 'expense' || type === 'refund') {
+    const table = type === 'expense' ? 'accounting_transactions' : 'accounting_refunds';
+    const rows = await supabaseRequest(table, 'GET', null, '?select=id&id=eq.' + accEnc(id) + '&deleted_at=not.is.null');
+    if (!rows.length) return { status: 404, body: { error: '回收桶中找不到這筆紀錄' } };
+    await supabaseRequest(table, 'PATCH', { deleted_at: null }, '?id=eq.' + accEnc(id), 'return=minimal');
+    return { status: 200, body: { ok: true } };
+  }
+  return { status: 400, body: { error: '未知的回收項目類型' } };
+}
+async function accPurgeItem(type, id) {
+  if (type === 'booth') {
+    const txs = await supabaseRequest('accounting_transactions', 'GET', null, '?select=id&session_id=eq.' + accEnc(id));
+    for (const t of txs) await supabaseRequest('accounting_transaction_allocations', 'DELETE', null, '?transaction_id=eq.' + accEnc(t.id), 'return=minimal');
+    await supabaseRequest('accounting_transactions', 'DELETE', null, '?session_id=eq.' + accEnc(id), 'return=minimal');
+    await supabaseRequest('accounting_sales', 'DELETE', null, '?session_id=eq.' + accEnc(id), 'return=minimal');
+    await supabaseRequest('accounting_sessions', 'DELETE', null, '?id=eq.' + accEnc(id), 'return=minimal');
+    return;
+  }
+  if (type === 'online') {
+    const rows = await supabaseRequest('accounting_orders', 'GET', null, '?select=order_no&id=eq.' + accEnc(id));
+    if (rows.length) await supabaseRequest('accounting_sales', 'DELETE', null, '?order_id=eq.' + accEnc(rows[0].order_no) + '&channel=eq.online', 'return=minimal');
+    await supabaseRequest('accounting_orders', 'DELETE', null, '?id=eq.' + accEnc(id), 'return=minimal');
+    return;
+  }
+  if (type === 'expense') {
+    await supabaseRequest('accounting_transaction_allocations', 'DELETE', null, '?transaction_id=eq.' + accEnc(id), 'return=minimal');
+    await supabaseRequest('accounting_transactions', 'DELETE', null, '?id=eq.' + accEnc(id) + '&deleted_at=not.is.null', 'return=minimal');
+    return;
+  }
+  if (type === 'refund') await supabaseRequest('accounting_refunds', 'DELETE', null, '?id=eq.' + accEnc(id) + '&deleted_at=not.is.null', 'return=minimal');
+}
+async function runRecycleCleanup() {
+  const cutoff = Date.now() - ACC_RECYCLE_DAYS * 86400000;
+  const bin = await loadRecycleBin();
+  const keep = bin.filter(x => !(x.deletedAt && Date.parse(x.deletedAt) < cutoff));
+  if (keep.length !== bin.length) await saveRecycleBin(keep);
+  let removedAcc = 0;
+  for (const it of await accListRecycle()) {
+    if (Date.parse(it.deletedAt) < cutoff) { await accPurgeItem(it.type, it.id); removedAcc++; }
+  }
+  return { ok: true, removedBin: bin.length - keep.length, removedAcc };
+}
 function normalizeRemoteDataset(key, value) {
   if (!Array.isArray(value)) return [];
   if (key === 'reservations') return value.map(r => ({
@@ -1922,6 +2008,11 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === '/admin.html') {
       return json(res, 404, { error: 'Not found' });
     }
+    if (req.method === 'POST' && u.pathname === '/api/integration/recycle-cleanup') {
+      const secret = req.headers['x-integration-secret'] || '';
+      if (!INTEGRATION_WORKER_SECRET || !safeEqual(secret, INTEGRATION_WORKER_SECRET)) return json(res, 401, { error: 'Unauthorized' });
+      return json(res, 200, await runRecycleCleanup());
+    }
     if (req.method === 'GET' && u.pathname === '/api/integration/export') {
       const secret = req.headers['x-integration-secret'] || '';
       if (!INTEGRATION_WORKER_SECRET || !safeEqual(secret, INTEGRATION_WORKER_SECRET)) {
@@ -1991,6 +2082,20 @@ const server = http.createServer(async (req, res) => {
           }
           if (refundId && req.method === 'DELETE') {
             return json(res, 200, await accSoftDeleteRefund(decodeURIComponent(refundId[1])));
+          }
+          const recycleItem = sub.match(/^\/recycle\/([^/]+)\/([^/]+)(\/restore)?$/);
+          if (req.method === 'GET' && sub === '/recycle') return json(res, 200, await accListRecycle());
+          if (recycleItem && req.method === 'POST' && recycleItem[3]) {
+            const out = await accRestoreRecycle(recycleItem[1], decodeURIComponent(recycleItem[2]));
+            return json(res, out.status, out.body);
+          }
+          if (recycleItem && req.method === 'DELETE' && !recycleItem[3]) {
+            await accPurgeItem(recycleItem[1], decodeURIComponent(recycleItem[2]));
+            return json(res, 200, { ok: true });
+          }
+          if (req.method === 'DELETE' && sub === '/recycle') {
+            for (const it of await accListRecycle()) await accPurgeItem(it.type, it.id);
+            return json(res, 200, { ok: true });
           }
           if (req.method === 'GET' && sub === '/bookings') {
             return json(res, 200, { bookings: await supabaseRequest('accounting_transactions', 'GET', null, '?select=*&source=eq.booking&kind=eq.income&deleted_at=is.null&order=occurred_on.desc&limit=500') });
@@ -2440,6 +2545,11 @@ const server = http.createServer(async (req, res) => {
         const items = bin.map(e => ({ id: e.id, type: e.type, deletedAt: e.deletedAt, summary: e.summary, alreadyLive: e.type === 'reservation' && liveIds.has(e.reservation.id) }))
           .sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt)));
         return json(res, 200, items);
+      }
+      if (req.method === 'DELETE' && u.pathname === '/api/admin/recycle-bin/all') {
+        await saveRecycleBin([]);
+        console.log('[admin] recycle bin cleared');
+        return json(res, 200, { ok: true });
       }
       const adminBin = u.pathname.match(/^\/api\/admin\/recycle-bin\/([^/]+)(\/restore)?$/);
       if (req.method === 'POST' && adminBin && adminBin[2]) {
