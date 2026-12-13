@@ -188,6 +188,22 @@ async function accSummary(from, to) {
   return { from, to, income, boothIncome, onlineIncome, expense, refund, net: income - refund - expense };
 }
 
+const ACC_TABLES = ['accounting_sessions', 'accounting_transactions', 'accounting_sales', 'accounting_transaction_allocations', 'accounting_refunds'];
+async function accExportAll() {
+  if (STORAGE_MODE !== 'supabase') return { sessions: [], transactions: [], sales: [], allocations: [], refunds: [] };
+  const [sessions, transactions, sales, allocations, refunds] = await Promise.all(ACC_TABLES.map(tbl => supabaseRequest(tbl, 'GET', null, '?select=*&limit=100000')));
+  return { sessions, transactions, sales, allocations, refunds };
+}
+async function accReplaceAll(data) {
+  if (STORAGE_MODE !== 'supabase') return;
+  for (const tbl of ['accounting_transaction_allocations', 'accounting_refunds', 'accounting_sales', 'accounting_transactions', 'accounting_sessions']) {
+    await supabaseRequest(tbl, 'DELETE', null, '?id=not.is.null', 'return=minimal');
+  }
+  const ins = [['accounting_sessions', data.sessions], ['accounting_transactions', data.transactions], ['accounting_sales', data.sales], ['accounting_transaction_allocations', data.allocations], ['accounting_refunds', data.refunds]];
+  for (const [tbl, rows] of ins) {
+    if (Array.isArray(rows) && rows.length) await supabaseRequest(tbl, 'POST', rows, '', 'return=minimal');
+  }
+}
 function normalizeRemoteDataset(key, value) {
   if (!Array.isArray(value)) return [];
   if (key === 'reservations') return value.map(r => ({
@@ -1629,7 +1645,7 @@ const server = http.createServer(async (req, res) => {
       // 先組成完整字串再送出，讓回應帶有確定的 Content-Length 與筆數標頭：
       // Worker 因此可以「不解碼、不解析」直接把位元組串流到 Google Drive（Cloudflare 免費方案每次執行 CPU 只有 10ms），
       // 並用這些標頭驗證格式與上傳結果。標頭只含數量，不含任何個資。
-      const exportBody = JSON.stringify({backupFormat:'RONNIE_HEALING_SPACE_BACKUP',backupVersion:'V2',exportedAt:new Date().toISOString(),data:{reservations,customers,closures,services:CONFIG.services,recycle:await loadRecycleBin()}});
+      const exportBody = JSON.stringify({backupFormat:'RONNIE_HEALING_SPACE_BACKUP',backupVersion:'V2',exportedAt:new Date().toISOString(),data:{reservations,customers,closures,services:CONFIG.services,recycle:await loadRecycleBin(),accounting:await accExportAll()}});
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
         'Content-Length': Buffer.byteLength(exportBody),
@@ -1749,7 +1765,7 @@ const server = http.createServer(async (req, res) => {
           backupVersion: 'V2',
           exportedAt: new Date().toISOString(),
           note: '完整後台資料備份。匯入時會覆蓋目前 reservations、customers、closures。網站設定、管理員密碼與登入工作階段不匯出。',
-          data: { reservations, customers, closures, services: CONFIG.services, recycle: await loadRecycleBin() },
+          data: { reservations, customers, closures, services: CONFIG.services, recycle: await loadRecycleBin(), accounting: await accExportAll() },
           // 保留舊版欄位名稱，方便舊備份讀取工具辨識；實際匯入以 data 為準。
           reservations,
           customers,
@@ -1773,6 +1789,7 @@ const server = http.createServer(async (req, res) => {
         const svcInput = Array.isArray(source.services) ? normalizeServicesInput(source.services) : null;
         if (svcInput && svcInput.error) return json(res, 400, { error: '備份中的服務設定不正確：' + svcInput.error });
         const recycleInput = Array.isArray(source.recycle) ? source.recycle : null;
+        const accInput = (source.accounting && ['sessions', 'transactions', 'sales', 'allocations', 'refunds'].every(k => Array.isArray(source.accounting[k]))) ? source.accounting : null;
         if (!Array.isArray(reservations) || !Array.isArray(customers) || !Array.isArray(closures)) return json(res, 400, {error:'備份資料不完整，必須包含 reservations、customers、closures'});
         // 網站設定不屬於資料備份範圍；即使舊版 V2 備份帶有 settings，也一律忽略。
         // 先保留目前資料；三份資料全部成功後才視為匯入完成。
@@ -1783,12 +1800,14 @@ const server = http.createServer(async (req, res) => {
         };
         const oldServices = CONFIG.services.slice();
         const oldRecycle = await loadRecycleBin();
+        const oldAccounting = await accExportAll();
         try {
           await queueWrite(RESERVATIONS_FILE, reservations);
           await queueWrite(CUSTOMERS_FILE, customers);
           await queueWrite(CLOSURES_FILE, closures);
           if (svcInput) { CONFIG.services = svcInput.services; await persistSettings(); }
           if (recycleInput) await saveRecycleBin(recycleInput);
+          if (accInput) await accReplaceAll(accInput);
           invalidateCalendarCaches();
           return json(res, 200, {ok:true, importedAt:new Date().toISOString(), reservations:reservations.length, customers:customers.length, closures:closures.length});
         } catch (e) {
@@ -1809,6 +1828,7 @@ const server = http.createServer(async (req, res) => {
 
           try { CONFIG.services = oldServices; await persistSettings(); } catch (e) { rollbackFailures.push('services'); }
           try { await saveRecycleBin(oldRecycle); } catch (e) { rollbackFailures.push('recycle'); }
+          try { if (accInput) await accReplaceAll(oldAccounting); } catch (e) { rollbackFailures.push('accounting'); }
           // 網站設定不在本次匯入範圍，因此不回復／刪除 settings.json。
           invalidateCalendarCaches();
 

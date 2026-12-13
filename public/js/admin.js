@@ -243,7 +243,7 @@ function showTab(name) {
   if (name === 'customer') crmView = { mode: 'list', id: null, tab: 'overview', filter: 'all', openRes: null };
   if (name === 'customer' && Array.isArray(customers) && typeof renderCustomers === 'function') renderCustomers();
   if (name === 'reservation') name = 'calendar'; // 合併行事曆（單一分頁）
-  ['calendar','reservation','customer','closure','service','recycle','backup','accOverview','accBooth','accExpense','accRefund'].forEach(x => {
+  ['calendar','reservation','customer','closure','service','recycle','backup','acc'].forEach(x => {
     $(x + 'View').classList.toggle('hidden', x !== name);
   });
 
@@ -260,7 +260,8 @@ function showTab(name) {
   $('tabServices').classList.toggle('secondary', name !== 'service');
   $('tabRecycle').classList.toggle('active', name === 'recycle');
   $('tabRecycle').classList.toggle('secondary', name !== 'recycle');
-  [['tabAccOverview', 'accOverview'], ['tabAccBooth', 'accBooth'], ['tabAccExpense', 'accExpense'], ['tabAccRefund', 'accRefund']].forEach(([btn, key]) => { $(btn).classList.toggle('active', name === key); $(btn).classList.toggle('secondary', name !== key); });
+  $('tabAccOverview').classList.toggle('active', name === 'acc');
+  $('tabAccOverview').classList.toggle('secondary', name !== 'acc');
   if ($('tabBackup')) { $('tabBackup').classList.toggle('active', name === 'backup'); $('tabBackup').classList.toggle('secondary', name !== 'backup'); }
   if (name === 'calendar') $('reservationView').classList.remove('hidden'); // 合併行事曆（單一分頁）：右側當日區一併顯示
 }
@@ -1698,14 +1699,31 @@ $('tabServices').onclick = () => {
 };
 $('addServiceRow').onclick = addServiceRow;
 $('saveServices').onclick = saveServices;
-$('tabAccOverview').onclick = () => { showTab('accOverview'); loadAccOverview(); };
-$('tabAccBooth').onclick = () => { showTab('accBooth'); loadAccBooth(); };
-$('tabAccExpense').onclick = () => { showTab('accExpense'); loadAccExpense(); };
-$('tabAccRefund').onclick = () => { showTab('accRefund'); loadAccRefund(); };
+$('tabAccOverview').onclick = () => { showTab('acc'); setAccSub('overview'); };
+
+
+
 $('accPeriod').onchange = loadAccOverview;
 $('accBoothSave').onclick = saveAccBooth;
 $('accExpenseSave').onclick = saveAccExpense;
 $('accRefundSave').onclick = saveAccRefund;
+const ACC_SUBS = ['overview', 'booth', 'expense', 'refund'];
+function accCap(k) { return k.charAt(0).toUpperCase() + k.slice(1); }
+function setAccSub(key) {
+  ACC_SUBS.forEach(k => {
+    $('accSub' + accCap(k)).classList.toggle('primary', k === key);
+    $('accSub' + accCap(k)).classList.toggle('secondary', k !== key);
+    $('acc' + accCap(k) + 'View').classList.toggle('hidden', k !== key);
+  });
+  if (key === 'overview') loadAccOverview();
+  if (key === 'booth') loadAccBooth();
+  if (key === 'expense') loadAccExpense();
+  if (key === 'refund') loadAccRefund();
+}
+$('accSubOverview').onclick = () => setAccSub('overview');
+$('accSubBooth').onclick = () => setAccSub('booth');
+$('accSubExpense').onclick = () => setAccSub('expense');
+$('accSubRefund').onclick = () => setAccSub('refund');
 $('tabRecycle').onclick = () => {
   showTab('recycle');
   loadRecycleBin();

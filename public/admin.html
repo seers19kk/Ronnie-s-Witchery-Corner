@@ -57,9 +57,9 @@
     <button id="tabServices" class="tab secondary">服務設定</button>
     <button id="tabRecycle" class="tab secondary">回收桶</button>
     <button id="tabAccOverview" class="tab secondary">營運總覽</button>
-    <button id="tabAccBooth" class="tab secondary">擺攤收入</button>
-    <button id="tabAccExpense" class="tab secondary">支出管理</button>
-    <button id="tabAccRefund" class="tab secondary">退款管理</button>
+    
+    
+    
     <button id="tabBackup" class="tab secondary">備份設定</button>
     <button id="exportData" class="tab secondary">一鍵匯出後台資料</button>
     <button id="backupDrive" class="tab secondary">備份到 Google Drive</button>
@@ -126,7 +126,9 @@
     <div id="recycleContent"></div>
   </div>
 
-  <div id="accOverviewView" class="hidden">
+  <div id="accView" class="hidden">
+  <div class="svcSubtabs"><button id="accSubOverview" class="primary">營運總覽</button> <button id="accSubBooth" class="secondary">擺攤收入</button> <button id="accSubExpense" class="secondary">支出管理</button> <button id="accSubRefund" class="secondary">退款管理</button></div>
+<div id="accOverviewView" class="hidden">
   <div class="card"><h3>營運總覽</h3>
     <div><label>統計期間 </label><select id="accPeriod"><option value="day">今日</option><option value="month">當月</option><option value="year">年度</option></select></div>
     <div id="accSummary">目前沒有資料</div>
@@ -179,6 +181,7 @@
     </div>
     <div id="accRefundList">目前沒有資料</div>
   </div>
+</div>
 </div>
 <div id="customerView" class="hidden">
     <div class="adminTools">
