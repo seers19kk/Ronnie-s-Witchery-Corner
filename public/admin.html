@@ -193,16 +193,17 @@
   <div id="accExpenseModal" class="modalBack hidden"><div class="modalCard">
     <h2 id="accExpenseTitle">新增支出</h2>
     <div class="accRow"><label>日期</label><input id="accExpenseDate" type="date"></div>
-    <div class="accRow"><label>品項</label><input id="accExpenseItem" maxlength="100"></div>
-    <div class="accRow"><label>金額</label><input id="accExpenseAmount" type="number" min="1"></div>
     <div class="stepLabel">歸屬（可複選）</div>
     <div class="accBucketRow"><label><input type="checkbox" class="accBucket" value="booth"> 擺攤</label> <label><input type="checkbox" class="accBucket" value="booking"> 預約</label> <label><input type="checkbox" class="accBucket" value="online"> 網購</label> <label><input type="checkbox" class="accBucket" value="other"> 其他</label></div>
     <div class="accRow"><label id="accOtherLabel" class="hidden">其他說明</label><input id="accOtherText" class="hidden" maxlength="60"></div>
+    <div class="stepLabel">支出項目</div>
+    <div id="accExpenseRows"></div>
+    <div class="accRowBtn"><button type="button" id="accExpenseAddRow" class="secondary">＋ 新增支出</button></div>
     <div class="stepLabel">備註</div>
     <textarea id="accExpenseNote" maxlength="500"></textarea>
     <div class="modalFoot"><button type="button" id="accExpenseCancel" class="secondary">取消</button><button type="button" id="accExpenseSave" class="primary">儲存支出</button></div>
   </div></div>
-  <div id="accRefundModal" class="modalBack hidden"><div class="modalCard">
+  <div id="accRefundModal"<div id="accRefundModal" class="modalBack hidden"><div class="modalCard">
     <h2 id="accRefundTitle">新增退款</h2>
     <div class="accRow"><label>原始交易編號</label><input id="accRefundRef" maxlength="60"></div>
     <div class="accRow"><label>退款日期</label><input id="accRefundDate" type="date"></div>

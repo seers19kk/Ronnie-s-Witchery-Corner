@@ -380,14 +380,15 @@ async function loadAccBooking() {
   } catch (e) { $('accBookingList').textContent = e.message; }
 }
 const ACC_BUCKET_LABEL = { booth: '擺攤', booking: '預約', online: '網購', other: '其他' };
+function accAddExpRow(name, amount) {
+  $('accExpenseRows').insertAdjacentHTML('beforeend', '<div class="accRow accRowItem"><input class="accExpItem" maxlength="100" placeholder="品項" value="' + esc(name || '') + '"><input class="accExpAmt" type="number" min="1" placeholder="金額" value="' + esc(amount === undefined || amount === null || amount === '' ? '' : String(amount)) + '"><button type="button" class="secondary accRm">刪除</button></div>');
+}
 function fillExpenseForm(id) {
   const d = window.__accExpenseData || { expenses: [] };
   const x = id ? d.expenses.find(e => e.id === id) : null;
   window.__accExpenseEditId = x ? x.id : null;
   $('accExpenseTitle').textContent = x ? '編輯支出' : '新增支出';
   $('accExpenseDate').value = x ? x.occurred_on : accToday();
-  $('accExpenseItem').value = x ? (x.item_name || '') : '';
-  $('accExpenseAmount').value = x ? String(x.amount) : '';
   const buckets = x ? (x.buckets || []) : [];
   let text = '', rest = x ? (x.note || '') : '';
   if (buckets.includes('other') && rest.indexOf('其他：') === 0) {
@@ -398,6 +399,9 @@ function fillExpenseForm(id) {
   document.querySelectorAll('.accBucket').forEach(c => { c.checked = buckets.includes(c.value); });
   $('accOtherText').value = text;
   $('accExpenseNote').value = rest;
+  $('accExpenseRows').innerHTML = '';
+  accAddExpRow(x ? (x.item_name || '') : '', x ? x.amount : '');
+  $('accExpenseAddRow').classList.toggle('hidden', !!x);
   accToggleOther();
 }
 function accToggleOther() {
@@ -428,10 +432,16 @@ async function saveAccExpense() {
     if (!t) { uiAlert('請填寫「其他」的說明'); return; }
     note = '其他：' + t + (note ? '｜' + note : '');
   }
-  const body = { occurredOn: $('accExpenseDate').value, itemName: $('accExpenseItem').value, amount: Number($('accExpenseAmount').value || 0), buckets, note };
+  const rows = [...$('accExpenseRows').querySelectorAll('.accRowItem')].map(r => ({ itemName: r.querySelector('.accExpItem').value.trim(), amount: Number(r.querySelector('.accExpAmt').value || 0) })).filter(x => x.itemName);
+  if (!rows.length) { uiAlert('請輸入品項'); return; }
   const id = window.__accExpenseEditId;
+  const base = { occurredOn: $('accExpenseDate').value, buckets, note };
   try {
-    await api(id ? '/api/admin/accounting/expenses/' + encodeURIComponent(id) : '/api/admin/accounting/expenses', { method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (id) {
+      await api('/api/admin/accounting/expenses/' + encodeURIComponent(id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, base, { itemName: rows[0].itemName, amount: rows[0].amount })) });
+    } else {
+      await api('/api/admin/accounting/expenses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, base, { items: rows })) });
+    }
     accClose('accExpenseModal');
     fillExpenseForm(null);
     uiAlert('支出已儲存');
@@ -1961,20 +1971,8 @@ $('accOnlineList').onclick = async e => {
 };
 $('openExpenseForm').onclick = () => { fillExpenseForm(null); accOpen('accExpenseModal'); };
 $('accExpenseCancel').onclick = () => accClose('accExpenseModal');
-$('accExpenseSave').onclick = saveAccExpense;
-$('accExpenseModal').addEventListener('change', e => { if (e.target.classList.contains('accBucket') && e.target.value === 'other') accToggleOther(); });
-$('accExpenseList').onclick = async e => {
-  const b = e.target.closest('[data-acc]'); if (!b) return;
-  const id = b.dataset.id;
-  if (b.dataset.acc === 'edit') { fillExpenseForm(id); accOpen('accExpenseModal'); return; }
-  if (!await showAdminActionConfirm('確定刪除這筆支出？', '確定刪除')) return;
-  try { await api('/api/admin/accounting/expenses/' + encodeURIComponent(id), { method: 'DELETE' }); loadAccExpense(); } catch (err) { uiAlert(err.message); }
-};
-$('openRefundForm').onclick = () => { fillRefundForm(null); accOpen('accRefundModal'); };
-$('accRefundCancel').onclick = () => accClose('accRefundModal');
-
-$('openExpenseForm').onclick = () => { fillExpenseForm(null); accOpen('accExpenseModal'); };
-$('accExpenseCancel').onclick = () => accClose('accExpenseModal');
+$('accExpenseAddRow').onclick = () => accAddExpRow('', '');
+$('accExpenseRows').onclick = e => { const r = e.target.closest('.accRowItem'); if (r && e.target.classList.contains('accRm')) r.remove(); };
 $('accExpenseSave').onclick = saveAccExpense;
 $('accExpenseModal').addEventListener('change', e => { if (e.target.classList.contains('accBucket') && e.target.value === 'other') accToggleOther(); });
 $('accExpenseList').onclick = async e => {

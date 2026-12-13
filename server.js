@@ -469,6 +469,31 @@ async function accSoftDeleteRefund(id) {
   await accPatch('accounting_refunds', id, { deleted_at: new Date().toISOString() });
   return { ok: true };
 }
+async function accSaveExpenseBatch(data) {
+  const list = Array.isArray(data.items) ? data.items : [{ itemName: data.itemName, amount: data.amount }];
+  const rows = list.filter(x => x && String(x.itemName || '').trim());
+  if (!rows.length) return { error: '請至少輸入一筆支出' };
+  const created = [];
+  const rollback = async () => {
+    for (const tid of created.slice().reverse()) {
+      try {
+        await supabaseRequest('accounting_transaction_allocations', 'DELETE', null, '?transaction_id=eq.' + encodeURIComponent(tid), 'return=minimal');
+        await accDelete('accounting_transactions', tid);
+      } catch (x) { /* 盡力回滾 */ }
+    }
+  };
+  try {
+    for (const it of rows) {
+      const out = await accSaveExpense({ occurredOn: data.occurredOn, itemName: it.itemName, amount: it.amount, buckets: data.buckets, note: data.note }, undefined);
+      if (out.error) { await rollback(); return out; }
+      created.push(out.id);
+    }
+    return { ids: created };
+  } catch (e) {
+    await rollback();
+    throw e;
+  }
+}
 function normalizeRemoteDataset(key, value) {
   if (!Array.isArray(value)) return [];
   if (key === 'reservations') return value.map(r => ({
@@ -2006,7 +2031,7 @@ const server = http.createServer(async (req, res) => {
             return json(res, 200, { expenses: txs.map(x => Object.assign({}, x, { buckets: allocs.filter(a => a.transaction_id === x.id).map(a => a.bucket) })) });
           }
           if (req.method === 'POST' && sub === '/expenses') {
-            const out = await accCreateExpense(await readBody(req));
+            const out = await accSaveExpenseBatch(await readBody(req));
             if (out.error) return json(res, 400, { error: out.error });
             return json(res, 201, out);
           }
