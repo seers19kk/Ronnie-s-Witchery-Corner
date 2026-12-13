@@ -128,7 +128,7 @@
   </div>
 
   <div id="accView" class="hidden">
-  <div class="svcSubtabs"><button id="accSubOverview" class="primary">營運總覽</button> <button id="accSubBooth" class="secondary">擺攤收入</button> <button id="accSubExpense" class="secondary">支出管理</button> <button id="accSubBooking" class="secondary">預約收入</button> <button id="accSubOnline" class="secondary">網購收入</button> <button id="accSubRefund" class="secondary">退款管理</button></div>
+  <div class="svcSubtabs"><button id="accSubOverview" class="primary">營運總覽</button> <button id="accSubBooth" class="secondary">擺攤收入</button> <button id="accSubExpense" class="secondary">支出管理</button> <button id="accSubBooking" class="secondary">預約收入</button> <button id="accSubOnline" class="secondary">網購收入</button> <button id="accSubRefund" class="secondary">退款管理</button> <button id="accSubReport" class="secondary">年度報表</button></div>
   <div id="accOverviewView" class="hidden">
     <div class="closureTop">
       <div><label>統計期間 </label><select id="accPeriod"><option value="day">今日</option><option value="month">當月</option><option value="year">年度</option></select></div>
@@ -162,6 +162,13 @@
   <div id="accOnlineView" class="hidden">
     <div class="closureTop"><div class="meta">網購收入紀錄</div><button id="openOnlineForm" class="primary">＋ 新增網購訂單</button></div>
     <div id="accOnlineList">目前沒有資料</div>
+  </div>
+<div id="accReportView" class="hidden">
+    <div class="closureTop">
+      <div><label>年度 </label><input id="accReportYear" type="number" min="2020" max="2100"></div>
+      <div><button id="accReportCsv" class="secondary">匯出 CSV</button> <button id="accReportPrint" class="primary">列印／存為 PDF</button></div>
+    </div>
+    <div id="accReportBody">目前沒有資料</div>
   </div>
   <div id="accRefundView" class="hidden">
     <div class="card"><h3>退款管理</h3>

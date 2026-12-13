@@ -467,3 +467,11 @@ body:has(#adminPanel:not(.hidden)) .wrap{margin:0 24px 0 256px!important;max-wid
 .accBucketRow{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
 .accBucketRow label{white-space:nowrap}
 .adminTools .svcSubtabs{margin:0}
+
+.accTable{width:100%;border-collapse:collapse;margin:8px 0 16px;font-size:14px}
+.accTable th,.accTable td{border-bottom:1px solid #eee;padding:6px 8px;text-align:right;white-space:nowrap}
+.accTable th:first-child,.accTable td:first-child{text-align:left}
+.accTable .accTotal td{font-weight:700}
+.accForm .accBucketRow label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;min-width:0}
+.accForm .accBucketRow input[type=checkbox]{width:16px;height:16px;margin:0;padding:0;flex:0 0 16px}
+@media print{body *{visibility:hidden}#accReportView,#accReportView *{visibility:visible}#accReportView{position:absolute;left:0;top:0;width:100%}#accReportView .closureTop button{display:none}}
