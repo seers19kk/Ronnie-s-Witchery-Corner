@@ -1109,6 +1109,17 @@ export async function handleRequest(request, env, ctx = { waitUntil() {} }, deps
   return json({ error: 'Not found' }, 404);
 }
 
+async function runRecycleCleanupCall(env, deps) {
+  if (!env.RENDER_BASE_URL || !env.INTEGRATION_WORKER_SECRET) return { ok: false, skipped: 'config' };
+  const res = await tfetch(env, deps, String(env.RENDER_BASE_URL).replace(/\/$/, '') + '/api/integration/recycle-cleanup', {
+    method: 'POST',
+    headers: { 'X-Integration-Secret': env.INTEGRATION_WORKER_SECRET },
+  });
+  if (!res.ok) { await discard(res); throw new Error('回收桶清除失敗 ' + res.status); }
+  const out = await res.json().catch(() => ({}));
+  logEvent(deps, Object.assign({ task: 'recycle_cleanup' }, out));
+  return Object.assign({ ok: true }, out);
+}
 export async function handleScheduled(event, env, ctx = { waitUntil() {} }, deps = makeDeps()) {
   deps = freshBudget(deps);
   const cron = event.cron || '';
@@ -1116,6 +1127,7 @@ export async function handleScheduled(event, env, ctx = { waitUntil() {} }, deps
   if (CRONS.backups.includes(cron)) {
     // 每日 03:00（台北）備份；04:00 為重試（當天已成功則略過）。只有「最後一次嘗試」仍失敗才通知管理者，避免暫時性故障的雜訊。
     const r = await guarded(env, deps, 'backup', () => runBackup(env, deps, 'cron'));
+    if (r.ok && !r.skipped) await guarded(env, deps, 'recycle_cleanup', () => runRecycleCleanupCall(env, deps));
     if (!r.ok && cron === CRONS.backups[CRONS.backups.length - 1]) {
       await alertAdmin(env, deps, 'backup_failed', `⚠️ 自動備份失敗（已重試仍未成功）：${String(r.error).slice(0, 200)}\n請檢查 Worker 日誌與 /status。`);
     }
