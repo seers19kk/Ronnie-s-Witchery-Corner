@@ -475,3 +475,6 @@ body:has(#adminPanel:not(.hidden)) .wrap{margin:0 24px 0 256px!important;max-wid
 .accForm .accBucketRow label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;min-width:0}
 .accForm .accBucketRow input[type=checkbox]{width:16px;height:16px;margin:0;padding:0;flex:0 0 16px}
 @media print{body *{visibility:hidden}#accReportView,#accReportView *{visibility:visible}#accReportView{position:absolute;left:0;top:0;width:100%}#accReportView .closureTop button{display:none}}
+
+.accBucketRow label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;min-width:0}
+.accBucketRow input[type=checkbox]{width:16px;height:16px;margin:0;padding:0;flex:0 0 16px;border:initial}
