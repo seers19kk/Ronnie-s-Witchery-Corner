@@ -55,7 +55,7 @@
     <button id="tabCustomers" class="tab secondary">客戶 CRM</button>
     <button id="tabClosures" class="tab secondary">公休設定</button>
     <button id="tabServices" class="tab secondary">服務設定</button>
-    <button id="tabRecycle" class="tab secondary">回收桶</button>
+    <button id="tabRecycle" class="tab secondary hidden">回收桶</button>
     <button id="tabAccOverview" class="tab secondary">營運總覽</button>
     
     
@@ -128,7 +128,7 @@
   </div>
 
   <div id="accView" class="hidden">
-  <div class="svcSubtabs"><button id="accSubOverview" class="primary">營運總覽</button> <button id="accSubBooking" class="secondary">預約收入</button> <button id="accSubBooth" class="secondary">擺攤收入</button> <button id="accSubOnline" class="secondary">網購收入</button> <button id="accSubExpense" class="secondary">支出管理</button> <button id="accSubRefund" class="secondary">退款管理</button> <button id="accSubReport" class="secondary">年度報表</button></div>
+  <div class="svcSubtabs"><button id="accSubOverview" class="primary">營運總覽</button> <button id="accSubBooking" class="secondary">預約收入</button> <button id="accSubBooth" class="secondary">擺攤收入</button> <button id="accSubOnline" class="secondary">網購收入</button> <button id="accSubExpense" class="secondary">支出管理</button> <button id="accSubRefund" class="secondary">退款管理</button> <button id="accSubReport" class="secondary">年度報表</button> <button id="accSubRecycle" class="secondary">回收桶</button></div>
   <div id="accOverviewView" class="hidden">
     <div class="closureTop">
       <div><label>統計期間 </label><select id="accPeriod"><option value="day">今日</option><option value="month">當月</option><option value="year">年度</option></select></div>
@@ -155,6 +155,10 @@
   <div id="accRefundView" class="hidden">
     <div class="closureTop"><div class="meta">退款紀錄</div><button id="openRefundForm" class="primary">＋ 新增退款</button></div>
     <div id="accRefundList">目前沒有資料</div>
+  </div>
+  <div id="accRecycleView" class="hidden">
+    <div class="closureTop"><div class="meta">記帳回收桶（刪除後 30 天自動清除）</div><button id="accRecycleClear" class="danger">全部清空</button></div>
+    <div id="accRecycleList">目前沒有資料</div>
   </div>
   <div id="accReportView" class="hidden">
     <div class="closureTop">
@@ -215,6 +219,7 @@
 </div>
 <div id="customerView" class="hidden">
     <div class="adminTools">
+      <button id="crmRecycleTab" class="secondary">回收桶</button>
       <input id="customerSearch" placeholder="電話搜尋">
       <button id="refreshCustomers">重新整理</button>
       <button id="addCustomerBtn" class="secondary">＋ 新增客人</button>
