@@ -264,7 +264,8 @@ async function clearAccRecycle() {
   try { await api('/api/admin/accounting/recycle', { method: 'DELETE' }); loadAccRecycle(); } catch (e) { uiAlert(e.message); }
 }
 function renderCrmRecycle() {
-  $('customerContent').innerHTML = '<div class="adminTools"><button id="recycleClearAll" class="danger">全部清空</button></div><div id="recycleContent"></div>';
+  $('customerContent').innerHTML = '<div class="adminTools"><button id="recycleBack" class="secondary">← 返回客戶 CRM</button> <button id="recycleClearAll" class="danger">全部清空</button></div><div id="recycleContent"></div>';
+  $('recycleBack').onclick = () => crmBack();
   $('recycleClearAll').onclick = clearRecycleBinAll;
   loadRecycleBin();
 }
