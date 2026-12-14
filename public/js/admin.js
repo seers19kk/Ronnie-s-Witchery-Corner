@@ -2911,10 +2911,12 @@ function wrapTagChips(card){
   const search = document.getElementById('customerSearch');
   const addBtn = document.getElementById('addCustomerBtn');
   if (!content || !search || !addBtn) return;
+  const rb = document.getElementById('crmRecycleTab');
   const place = () => {
     const row = content.querySelector('.crmTopRow');
-    if (!row || search.parentElement === row) return;
-    row.insertBefore(search, addBtn);
+    if (!row) return;
+    if (search.parentElement !== row) row.insertBefore(search, addBtn);
+    if (rb && rb.parentElement !== row) row.insertBefore(rb, search);
   };
   new MutationObserver(place).observe(content, { childList: true });
   place();
