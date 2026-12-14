@@ -167,7 +167,7 @@ async function importDataFromFile(file) {
 }
 
 /* ───────── 記帳前端：營運總覽子分頁（營運總覽、擺攤收入、支出管理、預約收入、網購收入、退款管理）───────── */
-const ACC_SUBS = ['overview', 'booking', 'booth', 'online', 'expense', 'refund', 'report'];
+const ACC_SUBS = ['overview', 'booking', 'booth', 'online', 'expense', 'refund', 'report', 'recycle'];
 function accCap(k) { return k.charAt(0).toUpperCase() + k.slice(1); }
 function accToday() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
 function accMoney(v) { return 'NT$ ' + Number(v || 0).toLocaleString('zh-TW'); }
@@ -246,6 +246,33 @@ function exportAccReportCsv() {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+const ACC_RECYCLE_LABEL = { booth: '擺攤紀錄', online: '網購訂單', expense: '支出', refund: '退款' };
+function accRecycleCard(x) {
+  return '<div class="booking"><div><span class="status">' + esc(ACC_RECYCLE_LABEL[x.type] || x.type) + '</span> <b>' + esc(x.title || '') + '</b> ' + accMoney(x.amount) + '</div>' +
+    '<div class="meta">刪除時間：' + esc(new Date(x.deletedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' })) + '　距離清除：' + esc(String(x.daysLeft)) + ' 天</div>' +
+    '<div class="bookingActions"><button class="secondary" data-acc="restore" data-type="' + esc(x.type) + '" data-id="' + esc(x.id) + '">還原</button> <button class="danger" data-acc="purge" data-type="' + esc(x.type) + '" data-id="' + esc(x.id) + '">永久移除</button></div></div>';
+}
+async function loadAccRecycle() {
+  try {
+    const items = await api('/api/admin/accounting/recycle');
+    $('accRecycleList').innerHTML = items.length ? items.map(accRecycleCard).join('') : '回收桶是空的。';
+  } catch (e) { $('accRecycleList').textContent = e.message; }
+}
+async function clearAccRecycle() {
+  if (!await showAdminActionConfirm('確定清空記帳回收桶？所有項目將永久移除。', '下一步')) return;
+  if (!await showAdminActionConfirm('再次確認：清空後無法還原，確定要全部永久移除嗎？', '全部清空')) return;
+  try { await api('/api/admin/accounting/recycle', { method: 'DELETE' }); loadAccRecycle(); } catch (e) { uiAlert(e.message); }
+}
+function renderCrmRecycle() {
+  $('customerContent').innerHTML = '<div class="adminTools"><button id="recycleClearAll" class="danger">全部清空</button></div><div id="recycleContent"></div>';
+  $('recycleClearAll').onclick = clearRecycleBinAll;
+  loadRecycleBin();
+}
+async function clearRecycleBinAll() {
+  if (!await showAdminActionConfirm('確定清空回收桶？所有預約與客人將永久移除。', '下一步')) return;
+  if (!await showAdminActionConfirm('再次確認：清空後無法還原，確定要全部永久移除嗎？', '全部清空')) return;
+  try { await api('/api/admin/recycle-bin/all', { method: 'DELETE' }); await loadRecycleBin(); } catch (e) { uiAlert(e.message); }
+}
 function setAccSub(key) {
   ACC_SUBS.forEach(k => {
     $('accSub' + accCap(k)).classList.toggle('primary', k === key);
@@ -259,6 +286,7 @@ function setAccSub(key) {
   if (key === 'online') loadAccOnline();
   if (key === 'refund') loadAccRefund();
   if (key === 'report') loadAccReport();
+  if (key === 'recycle') loadAccRecycle();
 }
 async function loadAccOverview() {
   try {
@@ -1993,6 +2021,20 @@ $('accRefundList').onclick = async e => {
   try { await api('/api/admin/accounting/refunds/' + encodeURIComponent(id), { method: 'DELETE' }); loadAccRefund(); } catch (err) { uiAlert(err.message); }
 };
 $('accReportYear').onchange = loadAccReport;
+$('accRecycleClear').onclick = clearAccRecycle;
+$('accRecycleList').onclick = async e => {
+  const b = e.target.closest('[data-acc]'); if (!b) return;
+  const p = '/api/admin/accounting/recycle/' + encodeURIComponent(b.dataset.type) + '/' + encodeURIComponent(b.dataset.id);
+  try {
+    if (b.dataset.acc === 'restore') { await api(p + '/restore', { method: 'POST' }); uiAlert('已還原'); }
+    else {
+      if (!await showAdminActionConfirm('確定永久移除？永久移除後無法還原。', '永久移除')) return;
+      await api(p, { method: 'DELETE' });
+    }
+    loadAccRecycle();
+  } catch (err) { uiAlert(err.message); loadAccRecycle(); }
+};
+$('crmRecycleTab').onclick = () => { showTab('customer'); crmView = { mode: 'recycle', id: null, tab: 'overview', filter: 'all', openRes: null }; renderCustomers(); };
 $('accReportCsv').onclick = exportAccReportCsv;
 $('accReportPrint').onclick = () => window.print();
 $('tabRecycle').onclick = () => {
@@ -2213,6 +2255,7 @@ function crmTags(c){ return (Array.isArray(c.tags) ? c.tags : []).map(t => '<em 
 // ---- 名冊 ----
 function renderCustomers(){
   if (crmView.mode === 'detail') return renderCustomerDetail();
+if (crmView.mode === 'recycle') return renderCrmRecycle();
   const all = customers || [];
   const withFuture = crmRes.filter(crmIsFuture).length;
   const rows = crmFilterCustomers().map(c => ({ c, s: crmStats(c) }));
