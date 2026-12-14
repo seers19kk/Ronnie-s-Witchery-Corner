@@ -264,7 +264,7 @@ async function clearAccRecycle() {
   try { await api('/api/admin/accounting/recycle', { method: 'DELETE' }); loadAccRecycle(); } catch (e) { uiAlert(e.message); }
 }
 function renderCrmRecycle() {
-  $('customerContent').innerHTML = '<div class="adminTools"><button id="recycleBack" class="secondary">← 返回客戶 CRM</button> <button id="recycleClearAll" class="danger">全部清空</button></div><div id="recycleContent"></div>';
+  $('customerContent').innerHTML = '<div class="adminTools recycleTools"><button id="recycleBack" class="secondary">← 返回客戶 CRM</button> <button id="recycleClearAll" class="danger">全部清空</button></div><div id="recycleContent"></div>';
   $('recycleBack').onclick = () => crmBack();
   $('recycleClearAll').onclick = clearRecycleBinAll;
   loadRecycleBin();
@@ -2063,7 +2063,12 @@ $('clearAdmin').onclick = () => {
 };
 
 $('refreshCustomers').onclick = loadCustomers;
-$('customerSearch').oninput = renderCustomers;
+$('customerSearch').oninput = () => {
+  const s = $('customerSearch');
+  const pos = s.selectionStart;
+  renderCustomers();
+  queueMicrotask(() => { const ns = document.getElementById('customerSearch'); if (ns) { ns.focus(); try { ns.setSelectionRange(pos, pos); } catch (e) { /* 忽略 */ } } });
+};
 
 // ===== CSP 相容事件委派（取代內嵌 on* 屬性）=====
 const ACTIONS = {
